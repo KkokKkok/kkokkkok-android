@@ -25,6 +25,8 @@
     <string name="result_score_title">예시 노출 위험 점수</string>
     <string name="result_score_title_live">위험 점수</string>
     <string name="result_score_unassessed">미산정</string>
+    <string name="result_level_title">위치 노출 위험</string>
+    <string name="result_level_note">가장 위험한 단서와 단서 조합으로 정한 등급이에요. 점수는 매기지 않아요.</string>
     <string name="result_score_unassessed_note">위험 점수 기준이 아직 정해지지 않았어요. 0점이나 낮은 위험을 뜻하지 않아요.</string>
     <string name="result_count">모의 단서 %1$d개를 표시했어요</string>
     <string name="result_count_live">발견한 단서 %1$d개</string>

@@ -106,9 +106,35 @@ data class AnalysisResult(
     val isPartial: Boolean = false,
     /** Backend inspection ID needed by follow-up protection edits; absent for local examples. */
     val inspectionId: String? = null,
+    /** The photo's overall level (`riskSummary.level`); null while pending or when it was not assessed. */
+    val level: ClueRisk? = null,
 ) {
     init { require(score == null || score in 0..100) }
 }
+
+/**
+ * Clues by risk. The analysis server rates each clue and the photo as a whole, but gives no number, so the app
+ * shows these counts instead of a score.
+ */
+data class RiskCounts(val high: Int, val caution: Int, val low: Int) {
+    /** High and caution clues: the ones listed and offered for editing. */
+    val shown: Int get() = high + caution
+
+    /** "높음 2 · 주의 1 · 낮음 4", leaving out levels with no clue. */
+    fun summary(): String = listOf("높음" to high, "주의" to caution, "낮음" to low)
+        .filter { it.second > 0 }.joinToString(" · ") { "${it.first} ${it.second}" }.ifEmpty { "단서 없음" }
+}
+
+fun AnalysisResult.riskCounts(): RiskCounts = RiskCounts(
+    clues.count { it.risk == ClueRisk.HIGH }, clues.count { it.risk == ClueRisk.CAUTION }, clues.count { it.risk == ClueRisk.LOW },
+)
+
+/** "높음 2 → 0 · 주의 1 → 1": the listed levels before and after an edit; a level absent from both is left out. */
+fun riskChange(before: RiskCounts, after: RiskCounts): String =
+    listOf(Triple("높음", before.high, after.high), Triple("주의", before.caution, after.caution))
+        .filter { it.second > 0 || it.third > 0 }
+        .joinToString(" · ") { "${it.first} ${it.second} → ${it.third}" }
+        .ifEmpty { "높음·주의 단서 없음" }
 
 sealed interface AnalysisState {
     data object Idle : AnalysisState

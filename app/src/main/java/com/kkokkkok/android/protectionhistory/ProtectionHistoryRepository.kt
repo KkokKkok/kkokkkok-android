@@ -1,5 +1,7 @@
 package com.kkokkkok.android.protectionhistory
 
+import com.kkokkkok.android.analysis.riskCounts
+
 /** UI-only example record. This shape is not a backend API contract. */
 data class ProtectionRecord(
     val id: String,
@@ -12,6 +14,8 @@ data class ProtectionRecord(
     val isMock: Boolean = true,
     val originalResult: com.kkokkkok.android.analysis.AnalysisResult? = null,
     val preview: com.kkokkkok.android.protection.ProtectionPreview? = null,
+    /** The re-inspection of the edited photo, when it finished. */
+    val protectedResult: com.kkokkkok.android.analysis.AnalysisResult? = null,
 )
 
 interface ProtectionHistoryRepository {
@@ -50,11 +54,12 @@ class BackendProtectionHistoryRepository(context: android.content.Context, priva
                     editedPhoto, mock, if (mock) "모의 편집 결과예요." else null, null,
                     if (verification?.optBoolean("mock") == true) "mock" else verification?.optString("status"),
                     verifiedResult?.score,
-                    verifiedResult?.clues?.count { it.risk == com.kkokkkok.android.analysis.ClueRisk.HIGH || it.risk == com.kkokkkok.android.analysis.ClueRisk.CAUTION },
+                    verifiedResult?.riskCounts()?.shown,
                     verification?.optString("inspectionId"),
+                    verifiedResult?.riskCounts(),
                 )
                 add(ProtectionRecord(id, originalResult?.score, verifiedResult?.score, asset.optString("createdAt").take(10), 0,
-                    photo(parent), editedPhoto, mock, originalResult, preview))
+                    photo(parent), editedPhoto, mock, originalResult, preview, verifiedResult))
             }
         }
     }

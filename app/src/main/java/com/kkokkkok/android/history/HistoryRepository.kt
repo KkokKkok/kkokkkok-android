@@ -145,7 +145,7 @@ class BackendHistoryRepository(
                             },
                             clueCount = visibleClueCount,
                             score = score,
-                            risk = score.toHistoryRisk(),
+                            risk = if (score != null) score.toHistoryRisk() else result?.level.toHistoryRisk(),
                             assetId = assetId,
                             inspectionId = inspectionId,
                             photoUri = imageUri,
@@ -231,6 +231,13 @@ class BackendHistoryRepository(
     private fun formatDate(value: String): String {
         val date = value.toHistoryInstant() ?: return "검사 완료"
         return DateTimeFormatter.ofPattern("M월 d일 HH:mm").withZone(ZoneId.systemDefault()).format(date)
+    }
+
+    private fun ClueRisk?.toHistoryRisk(): HistoryRisk = when (this) {
+        ClueRisk.HIGH -> HistoryRisk.HIGH
+        ClueRisk.CAUTION -> HistoryRisk.CAUTION
+        ClueRisk.LOW -> HistoryRisk.LOW
+        null -> HistoryRisk.UNASSESSED
     }
 
     private fun Int?.toHistoryRisk(): HistoryRisk = when {

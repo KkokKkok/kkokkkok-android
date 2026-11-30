@@ -8,11 +8,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +62,16 @@ import com.kkokkkok.android.ui.snscheck.SnsCumulativeFlow
 private enum class AccountPage { LOGIN, TERMS, COMPLETION }
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        CompletionAlerts.appVisible = true
+    }
+
+    override fun onStop() {
+        CompletionAlerts.appVisible = false
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         // Back from the Naver login tab without a return link means the user closed it.
@@ -110,6 +122,10 @@ class MainActivity : ComponentActivity() {
         val profileFactory = com.kkokkkok.android.profile.ProfileViewModelFactory(
             com.kkokkkok.android.profile.BackendProfileRepository(this, BuildConfig.BACKEND_BASE_URL),
         )
+        // The same instances the screens get from viewModel(): this activity is their store owner.
+        CompletionAlerts.watch(this, lifecycleScope,
+            androidx.lifecycle.ViewModelProvider(this, selectionFactory)[PhotoSelectionViewModel::class.java],
+            androidx.lifecycle.ViewModelProvider(this, protectionFactory)[ProtectionEditViewModel::class.java])
         setContent {
             com.kkokkkok.android.pilot.PilotRegistrationGate {
             com.kkokkkok.android.ui.account.LoginGate(viewModel(factory = loginFactory)) {
@@ -148,6 +164,16 @@ internal fun KkokKkokApp(
     val location by selection.locationState.collectAsStateWithLifecycle()
     val edit by protection.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Asked once, when the first inspection starts: that is when waiting minutes for a result begins.
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(analysis is AnalysisState.Running) {
+        if (analysis !is AnalysisState.Running || android.os.Build.VERSION.SDK_INT < 33) return@LaunchedEffect
+        if (context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) return@LaunchedEffect
+        val prefs = context.getSharedPreferences("kkokkkok-ui", android.content.Context.MODE_PRIVATE)
+        if (prefs.getBoolean("notification-permission-asked", false)) return@LaunchedEffect
+        prefs.edit().putBoolean("notification-permission-asked", true).apply()
+        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     val protectionPicker = remember { mutableStateOf(false) }
     val showPhotoAccessInfo = remember { mutableStateOf(false) }
     val accountPage = remember { mutableStateOf<AccountPage?>(null) }
@@ -471,6 +497,7 @@ internal fun KkokKkokApp(
                     protection.begin(source.photo, source.result)
                 }
             }),
+            onFinish = { finishInspection() },
         )
     } else if (photo != null && analysis == AnalysisState.Idle && needsPhotoLocation) {
         BackHandler {

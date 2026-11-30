@@ -53,6 +53,7 @@ import com.kkokkkok.android.history.HistoryRecord
 import com.kkokkkok.android.history.HistoryRisk
 import com.kkokkkok.android.history.HistoryState
 import com.kkokkkok.android.history.HistoryViewModel
+import com.kkokkkok.android.analysis.riskCounts
 import com.kkokkkok.android.ui.analysis.PhotoImage
 import com.kkokkkok.android.ui.analysis.rememberPhotoImage
 import com.kkokkkok.android.ui.design.FigmaIcon
@@ -196,6 +197,8 @@ private fun HistoryRecordCard(record: HistoryRecord, onClick: (() -> Unit)?) {
                 val score = when {
                     record.protected && record.protectedScore != null && record.score != null -> "점수 ${record.score} → ${record.protectedScore}"
                     record.score != null -> "점수 ${record.score}"
+                    // No score from the analysis server: the clue counts by level say how much the photo shows.
+                    record.result != null && !record.result.isMock -> record.result.riskCounts().summary()
                     else -> "점수 미산정"
                 }
                 KkokText(score, style = KkokTypography.LabelMedium, color = if (record.protected) KkokColors.Primary else KkokColors.Gray600)

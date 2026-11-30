@@ -42,6 +42,7 @@ import com.kkokkkok.android.R
 import com.kkokkkok.android.protection.*
 import com.kkokkkok.android.analysis.AnalysisClue
 import com.kkokkkok.android.analysis.ClueRisk
+import com.kkokkkok.android.analysis.riskChange
 import com.kkokkkok.android.ui.analysis.PhotoImage
 import com.kkokkkok.android.ui.analysis.rememberPhotoImage
 import com.kkokkkok.android.ui.design.*
@@ -63,13 +64,14 @@ internal fun ProtectionEditFlow(
     photoLabel: String? = null,
     nextPhotoLabel: String? = null,
     onNextPhoto: (() -> Unit)? = null,
+    onFinish: (() -> Unit)? = null,
 ) {
     when (state.step) {
         ProtectionStep.LOCATION -> LocationScreen(state, onBack, onChangePhoto, onLocation, onLocationCategory, onContinue)
         ProtectionStep.TARGETS -> TargetScreen(state, onBack, onToggleMode, onToggleTarget, onStrength, onContinue, photoLabel)
         ProtectionStep.REQUEST -> RequestScreen(state, onBack, onRequest, onSuggestion, onCreate, photoLabel)
         ProtectionStep.RESULT -> ProtectionResultScreen(state, onBack, onReedit = onBack, photoLabel = photoLabel,
-            nextPhotoLabel = nextPhotoLabel, onNextPhoto = onNextPhoto)
+            nextPhotoLabel = nextPhotoLabel, onNextPhoto = onNextPhoto, onFinish = onFinish)
     }
 }
 
@@ -313,9 +315,15 @@ private fun RequestScreen(
                 KkokText("유지", style = KkokTypography.BodySmall, color = KkokColors.Safe)
                 SummaryChip(state.request.ifBlank { "특별히 유지할 내용 없음" })
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                KkokText("수정", style = KkokTypography.BodySmall, color = KkokColors.Primary)
-                state.availableClues.filter { it.id in state.selectedTargets }.forEach { SummaryChip(it.title) }
+            // Clue titles can be long sentences: the chips wrap onto new lines instead of squeezing into one row.
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                KkokText("수정", Modifier.padding(top = 6.dp), KkokTypography.BodySmall, KkokColors.Primary)
+                androidx.compose.foundation.layout.FlowRow(Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    // Several clues can share a rule title (two shop names): one chip with the count.
+                    state.availableClues.filter { it.id in state.selectedTargets }.groupingBy { it.title }.eachCount()
+                        .forEach { (title, count) -> SummaryChip(if (count > 1) "$title · ${count}곳" else title) }
+                }
             }
         }
         state.errorMessage?.let { KkokText(it, color = KkokColors.High) }
@@ -340,7 +348,8 @@ private fun StrengthSlider(value: Float, onValue: (Float) -> Unit) {
 
 @Composable
 internal fun ProtectionResultScreen(state: ProtectionEditState, onBack: () -> Unit, onReedit: (() -> Unit)?,
-    photoLabel: String? = null, nextPhotoLabel: String? = null, onNextPhoto: (() -> Unit)? = null) {
+    photoLabel: String? = null, nextPhotoLabel: String? = null, onNextPhoto: (() -> Unit)? = null,
+    onFinish: (() -> Unit)? = null) {
     val preview = state.preview
     val context = LocalContext.current
     val exporter = remember(context) { EditedPhotoExporter(context) }
@@ -395,13 +404,22 @@ internal fun ProtectionResultScreen(state: ProtectionEditState, onBack: () -> Un
                     else -> "재검사 상태를 확인할 수 없어요."
                 }
                 KkokText(verificationLabel, style = KkokTypography.BodySmall, color = KkokColors.Gray600)
-                preview?.verificationScore?.let { KkokText("재검사 점수 · $it", style = KkokTypography.TitleMedium) }
-                preview?.verificationCueCount?.let { KkokText("다시 확인된 단서 · ${it}개", style = KkokTypography.BodySmall) }
+                val after = preview?.verificationCounts
+                val before = state.originalCounts
+                when {
+                    preview?.verificationScore != null -> KkokText("재검사 점수 · ${preview.verificationScore}", style = KkokTypography.TitleMedium)
+                    after != null && before != null -> {
+                        KkokText(riskChange(before, after), style = KkokTypography.TitleMedium,
+                            color = if (after.shown < before.shown) KkokColors.Safe else KkokColors.Ink)
+                        KkokText("수정 전 → 수정 후, 위치를 좁힐 수 있는 단서 수예요.", style = KkokTypography.BodySmall, color = KkokColors.Gray600)
+                    }
+                    after != null -> KkokText("다시 확인된 단서 · ${after.summary()}", style = KkokTypography.BodySmall)
+                    else -> preview?.verificationCueCount?.let { KkokText("다시 확인된 단서 · ${it}개", style = KkokTypography.BodySmall) }
+                }
                 if (preview?.isMock == true) KkokText(
                     preview.mockNotice ?: "모의 편집 결과예요. 사진 내용은 실제로 바뀌지 않았어요.",
                     style = KkokTypography.BodySmall, color = KkokColors.High,
                 )
-                preview?.providerVersion?.let { KkokText("편집 처리 · $it", style = KkokTypography.LabelSmall, color = KkokColors.Gray500) }
                 state.errorMessage?.let { KkokText(it, color = KkokColors.High) }
             }
         }
@@ -409,6 +427,9 @@ internal fun ProtectionResultScreen(state: ProtectionEditState, onBack: () -> Un
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onNextPhoto != null && nextPhotoLabel != null) EditButton(nextPhotoLabel, Modifier.fillMaxWidth(),
                 primary = false, compact = true, enabled = !saving, onClick = onNextPhoto)
+            // Ends the edit and goes home; the original, the edit and the re-inspection stay in the records.
+            if (onNextPhoto == null && onFinish != null) EditButton("완료 · 홈으로", Modifier.fillMaxWidth(),
+                primary = false, compact = true, enabled = !saving, onClick = onFinish)
             if (onReedit == null) KkokText("원본의 편집 가능한 검사 단서가 없어 다시 수정할 수 없어요.", style = KkokTypography.BodySmall)
             saveMessage?.let { KkokText(it, style = KkokTypography.BodySmall) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

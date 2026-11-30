@@ -34,14 +34,15 @@ internal fun ClueRisk.color(): Color = when (this) {
 }
 internal fun ClueRisk.textColor(): Color = if (this == ClueRisk.CAUTION) KkokColors.Ink else KkokColors.White
 
+internal fun ClueRisk.labelRes(): Int = when (this) {
+    ClueRisk.HIGH -> R.string.result_high
+    ClueRisk.CAUTION -> R.string.result_caution
+    ClueRisk.LOW -> R.string.result_low
+}
+
 @Composable
 private fun RiskBadge(risk: ClueRisk) {
-    val label = when (risk) {
-        ClueRisk.HIGH -> R.string.result_high
-        ClueRisk.CAUTION -> R.string.result_caution
-        ClueRisk.LOW -> R.string.result_low
-    }
-    KkokText(stringResource(label), Modifier.background(risk.color(), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+    KkokText(stringResource(risk.labelRes()), Modifier.background(risk.color(), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
         KkokTypography.LabelLarge, risk.textColor())
 }
 
@@ -133,6 +134,8 @@ internal fun AnalysisResultScreen(
     onFinish: () -> Unit = onBack,
 ) {
     val risk = result.score?.let { if (it >= 70) ClueRisk.HIGH else if (it >= 40) ClueRisk.CAUTION else ClueRisk.LOW }
+    // The analysis server rates the photo with a level, not a score: the level and the clue counts take its place.
+    val level = result.level.takeIf { result.score == null && !result.isMock }
     val visibleClues = result.clues.filter { it.risk == ClueRisk.CAUTION || it.risk == ClueRisk.HIGH }
     // Low cues (weather, vegetation, generic signage) rarely narrow a location; they are counted, not listed.
     val lowClueCount = if (result.isMock) 0 else result.clues.count { it.risk == ClueRisk.LOW }
@@ -152,6 +155,12 @@ internal fun AnalysisResultScreen(
     }) {
         Column(Modifier.fillMaxWidth().background(KkokColors.White, RoundedCornerShape(28.dp)).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (level != null) {
+                KkokText(stringResource(R.string.result_level_title), style = KkokTypography.BodyMedium, color = KkokColors.Gray500)
+                KkokText(stringResource(level.labelRes()), style = KkokTypography.Score, color = level.color())
+                KkokText(result.riskCounts().summary(), style = KkokTypography.TitleMedium, color = KkokColors.Gray600)
+                KkokText(stringResource(R.string.result_level_note), style = KkokTypography.BodySmall, color = KkokColors.Gray600)
+            } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 KkokText(
                     stringResource(if (result.isMock) R.string.result_score_title else R.string.result_score_title_live),
@@ -182,6 +191,7 @@ internal fun AnalysisResultScreen(
                     style = KkokTypography.BodySmall,
                     color = KkokColors.Gray600,
                 )
+            }
             }
             KkokText(
                 if (!result.isMock && visibleClues.isEmpty()) stringResource(R.string.result_count_none_live)

@@ -2,6 +2,7 @@ package com.kkokkkok.android.protection
 
 import android.content.Context
 import android.net.Uri
+import com.kkokkkok.android.analysis.riskCounts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -22,6 +23,8 @@ data class ProtectionPreview(
     val verificationScore: Int?,
     val verificationCueCount: Int?,
     val verificationInspectionId: String? = null,
+    /** Clue counts of the finished re-inspection, compared with the original's on the result screen. */
+    val verificationCounts: com.kkokkkok.android.analysis.RiskCounts? = null,
 )
 
 interface ProtectionEditRepository {
@@ -85,7 +88,11 @@ class BackendProtectionEditRepository(
             ?.let { runCatching { getJson("/api/inspections/$it") }.getOrNull() }
         val riskSummary = verificationSummary?.optJSONObject("riskSummary")
         val score = (riskSummary?.opt("score") as? Number)?.toInt()?.takeIf { it in 0..100 }
-        val cueCount = if (verificationSummary?.optString("status") in setOf("completed", "failed")) verificationSummary?.optJSONArray("riskFactors")?.length() else null
+        // Counted the same way as refreshVerification and the result screen: high and caution clues.
+        val counts = verificationSummary?.takeIf { it.optString("status") == "completed" }?.let { summary ->
+            runCatching { (com.kkokkkok.android.analysis.parseInspectionState(summary)
+                as? com.kkokkkok.android.analysis.AnalysisState.Completed)?.result?.riskCounts() }.getOrNull()
+        }
         ProtectionPreview(
             editedPhoto = editedPhoto,
             isMock = response.optBoolean("mock", false),
@@ -93,8 +100,9 @@ class BackendProtectionEditRepository(
             providerVersion = response.optString("providerVersion").takeIf(String::isNotBlank),
             verificationStatus = if (verificationSummary?.optBoolean("mock") == true) "mock" else verificationSummary?.optString("status")?.takeIf(String::isNotBlank) ?: verification,
             verificationScore = if (verificationSummary?.optBoolean("mock") == true) null else score,
-            verificationCueCount = if (verificationSummary?.optBoolean("mock") == true) null else cueCount,
+            verificationCueCount = if (verificationSummary?.optBoolean("mock") == true) null else counts?.shown,
             verificationInspectionId = response.optString("verificationInspectionId").takeIf { it.isNotBlank() && it != "null" },
+            verificationCounts = if (verificationSummary?.optBoolean("mock") == true) null else counts,
         )
     }
 
@@ -108,7 +116,7 @@ class BackendProtectionEditRepository(
         val result = (com.kkokkkok.android.analysis.parseInspectionState(response)
             as? com.kkokkkok.android.analysis.AnalysisState.Completed)?.result
         preview.copy(verificationStatus = response.optString("status"), verificationScore = result?.score,
-            verificationCueCount = result?.clues?.count { it.risk == com.kkokkkok.android.analysis.ClueRisk.HIGH || it.risk == com.kkokkkok.android.analysis.ClueRisk.CAUTION })
+            verificationCueCount = result?.riskCounts()?.shown, verificationCounts = result?.riskCounts())
     }
 
     private fun cacheAsset(assetId: String): Uri {

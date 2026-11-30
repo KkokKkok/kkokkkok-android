@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.layout.ContentScale
+import com.kkokkkok.android.analysis.riskCounts
 import com.kkokkkok.android.ui.analysis.PhotoImage
 import com.kkokkkok.android.ui.analysis.rememberPhotoImage
 import androidx.compose.foundation.Canvas
@@ -75,7 +76,8 @@ fun ProtectionHistoryScreen(
         } == true
         com.kkokkkok.android.ui.protection.ProtectionResultScreen(
             com.kkokkkok.android.protection.ProtectionEditState(
-                step = com.kkokkkok.android.protection.ProtectionStep.RESULT, photo = selected.originalUri, preview = selected.preview),
+                step = com.kkokkkok.android.protection.ProtectionStep.RESULT, photo = selected.originalUri, preview = selected.preview,
+                originalCounts = selected.originalResult?.riskCounts()),
             onBack = viewModel::closeRecord,
             onReedit = if (canReedit) ({ onReedit(selected) }) else null,
         )
@@ -115,11 +117,23 @@ fun ProtectionHistoryScreen(
 
 @Composable
 private fun ProtectionRecordCard(record: ProtectionRecord, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    // No score from the analysis server: the listed clue counts before and after the edit say what changed.
+    val before = record.originalResult?.riskCounts()
+    val after = record.protectedResult?.riskCounts()
+    val label = when {
+        record.originalScore != null || record.protectedScore != null -> "${record.originalScore ?: "미산정"} → ${record.protectedScore ?: "미산정"}"
+        before != null && after != null -> "${before.shown}개 → ${after.shown}개"
+        before != null -> "${before.shown}개 → 재검사 전"
+        else -> "점수 미산정"
+    }
+    val improved = (record.originalScore != null && record.protectedScore != null) || (before != null && after != null && after.shown < before.shown)
     Column(
         modifier.clip(RoundedCornerShape(20.dp)).background(KkokColors.White)
             .clickable(enabled = record.originalUri != null && record.preview != null, role = Role.Button, onClick = onClick)
             .semantics(mergeDescendants = true) {
-                contentDescription = "${if (record.isMock) "모의 " else ""}보호 기록 ${record.originalScore ?: "미산정"}에서 ${record.protectedScore ?: "미산정"}, ${record.date}"
+                contentDescription = if (record.originalScore != null || record.protectedScore != null)
+                    "${if (record.isMock) "모의 " else ""}보호 기록 ${record.originalScore ?: "미산정"}에서 ${record.protectedScore ?: "미산정"}, ${record.date}"
+                else "보호 기록, 단서 $label, ${record.date}"
             }.padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -130,9 +144,9 @@ private fun ProtectionRecordCard(record: ProtectionRecord, modifier: Modifier = 
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             KkokText(
-                if (record.originalScore == null && record.protectedScore == null) "점수 미산정" else "${record.originalScore ?: "미산정"} → ${record.protectedScore ?: "미산정"}",
+                label,
                 style = KkokTypography.TitleMedium.copy(fontSize = 14.sp, lineHeight = 20.sp),
-                color = if (record.originalScore == null || record.protectedScore == null) KkokColors.Gray500 else KkokColors.Safe,
+                color = if (improved) KkokColors.Safe else KkokColors.Gray500,
             )
             KkokText(if (record.date.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) record.date.substring(5).replace("-", "/") else record.date, style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
         }

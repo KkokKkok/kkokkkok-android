@@ -8,6 +8,8 @@ import com.kkokkkok.android.analysis.AnalysisClue
 import com.kkokkkok.android.analysis.AnalysisResult
 import com.kkokkkok.android.analysis.ClueKind
 import com.kkokkkok.android.analysis.ClueRisk
+import com.kkokkkok.android.analysis.RiskCounts
+import com.kkokkkok.android.analysis.riskCounts
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
@@ -37,6 +39,8 @@ data class ProtectionEditState(
     val errorMessage: String? = null,
     val preview: ProtectionPreview? = null,
     val idempotencyKey: String? = null,
+    /** Clue counts of the original inspection, shown next to the re-inspection's. */
+    val originalCounts: RiskCounts? = null,
 )
 
 /** One in-memory editing session tied to the completed backend inspection. */
@@ -63,6 +67,7 @@ class ProtectionEditViewModel(
             availableClues = editableClues,
             unlocatedClueCount = riskyClues.size - editableClues.size,
             selectedTargets = automaticTargets(editableClues),
+            originalCounts = result?.takeUnless { it.isMock }?.riskCounts(),
         )
     }
 
@@ -163,17 +168,23 @@ class ProtectionEditViewModel(
         if (initial.isMock || initial.verificationInspectionId == null || initial.verificationStatus !in setOf("queued", "processing", "submitting")) return
         verificationJob = viewModelScope.launch {
             var latest = initial
+            var failures = 0
             repeat(150) {
                 delay(2_000)
                 if (mutableState.value.step != ProtectionStep.RESULT || mutableState.value.preview?.verificationInspectionId != initial.verificationInspectionId) return@launch
                 try {
                     latest = repository.refreshVerification(latest)
+                    failures = 0
                     mutableState.value = mutableState.value.copy(preview = latest, errorMessage = null)
                     if (latest.verificationStatus !in setOf("queued", "processing", "submitting")) return@launch
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) {
-                    mutableState.value = mutableState.value.copy(errorMessage = "재검사 상태를 불러오지 못했어요. 검사 기록에서 다시 확인해 주세요.")
-                    return@launch
+                    // A brief connection loss: the re-inspection keeps running on the server, so ask again.
+                    failures += 1
+                    if (failures >= 3) {
+                        mutableState.value = mutableState.value.copy(errorMessage = "재검사 상태를 불러오지 못했어요. 검사 기록에서 다시 확인해 주세요.")
+                        return@launch
+                    }
                 }
             }
             mutableState.value = mutableState.value.copy(errorMessage = "재검사에 시간이 걸리고 있어요. 잠시 후 검사 기록에서 확인해 주세요.")

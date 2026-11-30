@@ -30,6 +30,13 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class AnalysisFlowTest {
     @get:Rule val compose = createComposeRule()
+
+    /** Starting an inspection asks for the notification permission once; granted up front, no dialog covers the app. */
+    @org.junit.Before fun grantNotifications() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) InstrumentationRegistry.getInstrumentation().uiAutomation
+            .grantRuntimePermission(InstrumentationRegistry.getInstrumentation().targetContext.packageName,
+                android.Manifest.permission.POST_NOTIFICATIONS)
+    }
     private val lifecycleOwner = ResumedAnalysisLifecycleOwner()
 
     @Test

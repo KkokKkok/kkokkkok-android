@@ -20,6 +20,8 @@ import java.net.URL
 import java.util.UUID
 
 /** Connects the current single-photo flow to the backend's draft asset and inspection APIs. */
+private const val POLL_RETRIES = 4
+
 class BackendAnalysisRepository(
     private val contentResolver: ContentResolver,
     baseUrl: String,
@@ -52,7 +54,7 @@ class BackendAnalysisRepository(
             while (result.optString("status") == "queued" || result.optString("status") == "processing") {
                 if (polls >= maxPollCount) throw IOException("분석 결과를 기다리는 시간이 초과됐어요.")
                 delay(pollIntervalMillis)
-                result = getInspection(inspectionId)
+                result = polled { getInspection(inspectionId) }
                 polls += 1
                 val progress = (45 + polls * 2).coerceAtMost(95)
                 emit(AnalysisState.Running(if (polls < 3) AnalysisStep.SIGNS else AnalysisStep.BUILDINGS, progress))
@@ -96,7 +98,7 @@ class BackendAnalysisRepository(
         try {
             while (batchItems(batch).any { it.optString("status") in setOf("queued", "processing") } && polls < budget) {
                 delay(pollIntervalMillis)
-                batch = getInspectionBatch(batch.optString("batchId"))
+                batch = polled { getInspectionBatch(batch.optString("batchId")) }
                 polls += 1
                 val items = batchItems(batch)
                 settle(items)
@@ -119,6 +121,17 @@ class BackendAnalysisRepository(
         settle(items)
         items.indices.filter { it !in settledIndexes }.forEach { states[it] = AnalysisState.Failed }
         emit(states.toList())
+    }
+
+    /**
+     * One status check of a running job. A dropped connection or a server restart for a moment must not end the
+     * wait: giving up cancels the job on the server, so the same job is asked again a few times first.
+     */
+    private suspend fun <T> polled(read: suspend () -> T): T {
+        repeat(POLL_RETRIES) {
+            try { return read() } catch (_: IOException) { delay(pollIntervalMillis * 3) }
+        }
+        return read()
     }
 
     override suspend fun hasExifGps(photo: Uri): Boolean = getOrUploadAsset(photo).locationStatus == "available"
@@ -384,6 +397,8 @@ internal fun parseAnalysisResult(response: JSONObject): AnalysisResult {
         isMock = response.optBoolean("mock", false),
         isPartial = isPartial,
         inspectionId = response.optString("inspectionId").takeIf(String::isNotBlank),
+        // "pending" and "not_assessed" map to null.
+        level = (summary.opt("level") as? String)?.toClueRiskOrNull(),
     )
 }
 

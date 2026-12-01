@@ -1,16 +1,16 @@
 package com.kkokkkok.android.ui.snscheck
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -20,127 +20,83 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kkokkkok.android.R
+import com.kkokkkok.android.analysis.ClueRisk
+import com.kkokkkok.android.snscheck.GroupView
 import com.kkokkkok.android.snscheck.SnsExposureResult
 import com.kkokkkok.android.snscheck.SnsPlaceKind
 import com.kkokkkok.android.snscheck.SnsPlaceOption
+import com.kkokkkok.android.snscheck.SnsPostPreview
+import com.kkokkkok.android.snscheck.bandLabel
+import com.kkokkkok.android.snscheck.groupViews
+import com.kkokkkok.android.snscheck.repeatedPostCount
+import com.kkokkkok.android.snscheck.shortName
+import com.kkokkkok.android.ui.analysis.PhotoImage
+import com.kkokkkok.android.ui.analysis.color
+import com.kkokkkok.android.ui.analysis.rememberPhotoImage
+import com.kkokkkok.android.ui.analysis.textColor
 import com.kkokkkok.android.ui.design.FigmaIcon
 import com.kkokkkok.android.ui.design.KkokColors
 import com.kkokkkok.android.ui.design.KkokText
 import com.kkokkkok.android.ui.design.KkokTypography
-import com.kkokkkok.android.ui.analysis.PhotoImage
-import com.kkokkkok.android.ui.analysis.rememberPhotoImage
 
+/**
+ * Figma 3-5 누적 노출 결과. The map and "꼭 보호 편집이 필요한 사진" need coordinates and per-photo score changes the
+ * cumulative API does not return yet, so this shows the summary and the groups.
+ */
 @Composable
 internal fun CumulativeResultScreen(
     result: SnsExposureResult,
     place: SnsPlaceOption?,
     onBack: () -> Unit,
     onOtherPlace: () -> Unit,
-    onConfirm: () -> Unit,
-    onProtect: (() -> Unit)? = null,
+    /** Opens the group detail; null where the detail is unavailable (saved history). */
+    onOpenGroup: ((String) -> Unit)? = null,
+    /** Edits the given photos; all result photos when null. */
+    onProtect: ((List<String>?) -> Unit)? = null,
     preparingProtection: Boolean = false,
     protectionMessage: String? = null,
 ) {
+    val groups = groupViews(result)
+    val canEdit = onProtect != null && !result.isMock && result.posts.isNotEmpty()
     SnsFrame(
         title = "누적 노출 결과", centerTitle = true, onBack = onBack,
         footer = {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.weight(1f).height(60.dp).clip(CircleShape).background(KkokColors.White)
-                    .border(1.5.dp, KkokColors.Gray200, CircleShape)
-                    .clickable(role = Role.Button, onClick = onOtherPlace), contentAlignment = Alignment.Center) {
-                    KkokText("다른 장소 검사", style = KkokTypography.TitleLarge)
-                }
-                Box(Modifier.weight(1f).shadow(8.dp, CircleShape,
-                    ambientColor = KkokColors.Primary.copy(alpha = .32f),
-                    spotColor = KkokColors.Primary.copy(alpha = .32f))) {
-                    SnsPrimaryButton("확인", onClick = onConfirm)
-                }
+            Box(Modifier.shadow(8.dp, CircleShape, ambientColor = KkokColors.Primary.copy(alpha = .32f),
+                spotColor = KkokColors.Primary.copy(alpha = .32f))) {
+                SnsPrimaryButton(if (preparingProtection) "편집할 사진 확인 중…" else "${result.posts.size}장 한 번에 보호 편집",
+                    enabled = canEdit && !preparingProtection) { onProtect?.invoke(null) }
+            }
+            protectionMessage?.let {
+                KkokText(it, Modifier.padding(top = 8.dp), KkokTypography.BodySmall, KkokColors.Gray600)
             }
         },
     ) {
-        ExposureSummary(result, place)
-        ResultCard {
-            KkokText("반복된 단서", style = KkokTypography.TitleMedium)
-            if (result.cues.isEmpty()) {
-                KkokText("반복해서 확인된 단서가 없어요.", color = KkokColors.Gray600)
+        Summary(result, place, onOtherPlace)
+        if (groups.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                KkokText("그룹별 보기", Modifier.weight(1f).semantics { heading() }, KkokTypography.TitleLarge)
+                KkokText("가까운 순", style = KkokTypography.LabelLarge, color = KkokColors.Gray500)
             }
-            val total = result.selectedPostCount.coerceAtLeast(1)
-            result.cues.forEachIndexed { index, cue ->
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth()) {
-                        KkokText(cue.title, Modifier.weight(1f))
-                        KkokText("${cue.postCount}장", style = KkokTypography.LabelLarge, color = KkokColors.Gray600)
-                    }
-                    val fraction = (cue.postCount.toFloat() / total).coerceIn(0f, 1f)
-                    Box(Modifier.fillMaxWidth().height(10.dp).clip(CircleShape).background(KkokColors.Gray100)
-                        .semantics { progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f) }) {
-                        Box(Modifier.fillMaxWidth(fraction).height(10.dp).clip(CircleShape)
-                            .background(if (index == 0) KkokColors.High else KkokColors.Point))
-                    }
-                }
-            }
+            groups.forEach { group -> GroupCard(group, result.posts, place, onClick = onOpenGroup?.let { open -> { open(group.group.id) } }) }
         }
-        ResultCard(background = KkokColors.Secondary) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                KkokText("단서가 보이는 게시물 ${result.posts.size}개", Modifier.weight(1f), KkokTypography.TitleMedium)
-                KkokText("전체 보기", Modifier.semantics { role = Role.Button; disabled() },
-                    KkokTypography.LabelLarge, KkokColors.Gray500)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                result.posts.take(5).forEach { post ->
-                    val image = post.imageUri?.let { rememberPhotoImage(it, 0) }
-                    when (image) {
-                        is PhotoImage.Loaded -> Image(image.bitmap, contentDescription = post.title,
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)), contentScale = ContentScale.Crop)
-                        else -> Box(Modifier.size(56.dp).clip(RoundedCornerShape(16.dp)).background(KkokColors.Gray100))
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth().clip(CircleShape).background(KkokColors.White)
-                .clickable(enabled = onProtect != null && !preparingProtection && !result.isMock && result.posts.isNotEmpty(), role = Role.Button) { onProtect?.invoke() }
-                .semantics { contentDescription = "이 게시물들 보호 편집하기" }
-                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                FigmaIcon(R.drawable.figma_sns_result_shield)
-                KkokText(if (preparingProtection) "편집할 사진 확인 중…" else "이 게시물들 보호 편집하기", style = KkokTypography.TitleMedium,
-                    color = if (onProtect != null && !result.isMock) KkokColors.Primary else KkokColors.Gray500)
-            }
-            protectionMessage?.let { KkokText(it, style = KkokTypography.BodySmall, color = KkokColors.Gray600) }
-        }
-        ResultCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.size(36.dp).background(KkokColors.Point, CircleShape), contentAlignment = Alignment.Center) {
-                    FigmaIcon(R.drawable.figma_sns_result_bell)
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    KkokText("반복 노출 미리 알림", style = KkokTypography.TitleMedium)
-                    KkokText("새 사진이 이 장소와 비슷하면 검사할 때 알려드려요", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
-                }
-                Box(Modifier.size(width = 44.dp, height = 26.dp).clip(CircleShape).background(KkokColors.Gray200)
-                    .semantics {
-                        role = Role.Switch
-                        disabled()
-                        contentDescription = "반복 노출 미리 알림"
-                        stateDescription = "꺼짐 · 준비 중"
-                    }) {
-                    Box(Modifier.align(Alignment.CenterStart).padding(2.dp).size(22.dp).background(KkokColors.White, CircleShape))
-                }
-            }
-        }
+        RepeatAlert()
         ResultCard(background = KkokColors.Point) {
-            KkokText(result.notice, style = KkokTypography.BodySmall, color = KkokColors.Ink)
+            KkokText(result.notice, style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Heading), color = KkokColors.Ink)
             KkokText("기준: ${result.algorithmVersion.ifBlank { "미표기" }} · 위험도 ${result.sampleRiskLabel}",
                 style = KkokTypography.LabelSmall, color = KkokColors.Gray600)
         }
@@ -148,47 +104,163 @@ internal fun CumulativeResultScreen(
             KkokText("이번 결과에서 제외된 사진 ${result.excluded.size}장", style = KkokTypography.TitleMedium)
             result.excluded.forEach { KkokText("• $it", style = KkokTypography.BodySmall, color = KkokColors.Gray600) }
         }
-        KkokText("전체 보기·미리 알림은 준비 중이에요.",
-            style = KkokTypography.BodySmall, color = KkokColors.Gray500)
     }
 }
 
+/** G-badge color: the group's riskiest cue. */
+internal fun groupColor(group: GroupView): Color = group.group.risk?.color() ?: KkokColors.Gray400
+
+internal fun onColor(color: Color): Color = if (color == KkokColors.Point) KkokColors.Ink else KkokColors.White
+
+private fun scoreColor(score: Int?): Color = when {
+    score == null -> KkokColors.Gray400
+    score >= 70 -> KkokColors.High
+    score >= 40 -> KkokColors.Point
+    else -> KkokColors.Safe
+}
+
 @Composable
-private fun ExposureSummary(result: SnsExposureResult, place: SnsPlaceOption?) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(KkokColors.White).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun Summary(result: SnsExposureResult, place: SnsPlaceOption?, onOtherPlace: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(KkokColors.White).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(40.dp).background(if (place?.kind == SnsPlaceKind.SCHOOL) KkokColors.Primary else KkokColors.Secondary, CircleShape), contentAlignment = Alignment.Center) {
-                FigmaIcon(when (place?.kind) {
-                    SnsPlaceKind.SCHOOL -> R.drawable.figma_place_school
-                    SnsPlaceKind.OTHER -> R.drawable.figma_scan
-                    else -> R.drawable.figma_sns_result_home
-                })
-            }
-            Column(Modifier.weight(1f)) {
-                KkokText(place?.name ?: "선택 장소", style = KkokTypography.TitleMedium)
-                KkokText(place?.detail.orEmpty(), style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
-            }
-            if (result.sampleScore != null) {
-                Box(Modifier.clip(CircleShape).background(if (result.sampleScore >= 70) KkokColors.High else if (result.sampleScore >= 40) KkokColors.Point else KkokColors.Safe).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                    KkokText(result.sampleRiskLabel, style = KkokTypography.LabelLarge, color = KkokColors.White)
+            PlaceIcon(place?.kind)
+            Column(Modifier.weight(1f).clickable(role = Role.Button, onClick = onOtherPlace)
+                .semantics { contentDescription = "${place?.name ?: "선택 장소"}, 다른 장소 고르기" }) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    KkokText(place?.name ?: "선택 장소", style = KkokTypography.TitleMedium)
+                    Chevron(down = true, color = KkokColors.Gray500, size = 14.dp)
                 }
+                KkokText(listOf(place?.address.orEmpty(), "반경 ${radiusLabel(place?.radiusMeters ?: 300)}").filter(String::isNotBlank)
+                    .joinToString(" · "), style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
             }
+            if (result.sampleScore != null) Badge(result.sampleRiskLabel, scoreColor(result.sampleScore))
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KkokText(result.sampleScore?.toString() ?: "—", style = KkokTypography.Score, color = KkokColors.High)
-            if (result.sampleScore != null) KkokText("/ 100", style = KkokTypography.TitleMedium, color = KkokColors.Gray400)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                KkokText(result.sampleScore?.toString() ?: "—", style = KkokTypography.Score.copy(fontSize = KkokTypography.Score.fontSize * 44 / 48),
+                    color = scoreColor(result.sampleScore))
+                if (result.sampleScore != null) KkokText("/ 100", Modifier.padding(bottom = 6.dp), KkokTypography.LabelLarge, KkokColors.Gray400)
+            }
+            val repeated = repeatedPostCount(result)
+            KkokText(if (repeated > 0) "게시물 ${result.selectedPostCount}개 중 ${repeated}개에\n이 장소의 단서가 반복돼요"
+                else "게시물 ${result.selectedPostCount}개에서\n반복되는 단서는 없어요",
+                Modifier.weight(1f), KkokTypography.TitleMedium.copy(lineBreak = LineBreak.Heading))
         }
-        KkokText("선택한 사진 ${result.selectedPostCount}장 · 분석에 포함된 사진 ${result.posts.size}장",
-            style = KkokTypography.TitleLarge.copy(lineBreak = LineBreak.Simple))
-        KkokText("점수는 초기 규칙으로 계산한 상대 지표예요. 개인 위치를 확정하거나 위험 확률을 뜻하지 않아요.",
-            style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
+    }
+}
+
+/** Figma Group/G1 card. */
+@Composable
+private fun GroupCard(group: GroupView, posts: List<SnsPostPreview>, place: SnsPlaceOption?, onClick: (() -> Unit)?) {
+    val photos = group.group.assetIds.mapNotNull { id -> posts.firstOrNull { it.id == id } }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(KkokColors.White)
+        .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "${group.label} 그룹, ${group.title}, 자세히 보기" } else Modifier)
+        .padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GroupBadge(group, 28.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                KkokText(group.title, style = KkokTypography.TitleMedium.copy(lineBreak = LineBreak.Heading))
+                KkokText(groupMeta(group, place), style = KkokTypography.BodySmall, color = KkokColors.Gray500)
+            }
+            group.group.risk?.let { RiskBadge(it) }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            photos.take(4).forEach { PostThumb(it, 52.dp, 16.dp) }
+            if (group.group.photoCount > 4) KkokText("+${group.group.photoCount - 4}", style = KkokTypography.LabelLarge, color = KkokColors.Gray500)
+            Spacer(Modifier.weight(1f))
+            if (onClick != null) Chevron(down = false, color = KkokColors.Gray400, size = 18.dp)
+        }
+    }
+}
+
+internal fun groupMeta(group: GroupView, place: SnsPlaceOption?): String = listOfNotNull(
+    "사진 ${group.group.photoCount}장",
+    bandLabel(group.group.distanceBand)?.let { "${place.shortName()}에서 $it" },
+).joinToString(" · ")
+
+@Composable
+private fun RepeatAlert() {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(KkokColors.White).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(36.dp).background(KkokColors.Point, CircleShape), contentAlignment = Alignment.Center) {
+            FigmaIcon(R.drawable.figma_sns_result_bell)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            KkokText("반복 노출 미리 알림", style = KkokTypography.TitleMedium)
+            KkokText("새 사진이 이 장소와 비슷하면 검사할 때 알려드려요 · 준비 중", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
+        }
+        Box(Modifier.size(width = 44.dp, height = 26.dp).clip(CircleShape).background(KkokColors.Gray200)
+            .semantics {
+                role = Role.Switch
+                disabled()
+                contentDescription = "반복 노출 미리 알림"
+                stateDescription = "꺼짐 · 준비 중"
+            }) {
+            Box(Modifier.align(Alignment.CenterStart).padding(2.dp).size(22.dp).background(KkokColors.White, CircleShape))
+        }
     }
 }
 
 @Composable
-private fun ResultCard(
-    background: androidx.compose.ui.graphics.Color = KkokColors.White,
+internal fun GroupBadge(group: GroupView, size: Dp) {
+    val tint = groupColor(group)
+    Box(Modifier.size(size).background(tint, CircleShape), contentAlignment = Alignment.Center) {
+        KkokText(group.label, style = KkokTypography.LabelLarge, color = onColor(tint))
+    }
+}
+
+@Composable
+internal fun RiskBadge(risk: ClueRisk) = Badge(when (risk) {
+    ClueRisk.HIGH -> "높음"
+    ClueRisk.CAUTION -> "주의"
+    ClueRisk.LOW -> "낮음"
+}, risk.color(), risk.textColor())
+
+@Composable
+private fun Badge(label: String, color: Color, textColor: Color = onColor(color)) {
+    KkokText(label, Modifier.background(color, CircleShape).padding(horizontal = 10.dp, vertical = 4.dp), KkokTypography.LabelLarge, textColor)
+}
+
+@Composable
+internal fun PlaceIcon(kind: SnsPlaceKind?, size: Dp = 40.dp) {
+    Box(Modifier.size(size).background(if (kind == SnsPlaceKind.SCHOOL) KkokColors.Primary else KkokColors.Secondary, CircleShape),
+        contentAlignment = Alignment.Center) {
+        FigmaIcon(when (kind) {
+            SnsPlaceKind.SCHOOL -> R.drawable.figma_place_school
+            SnsPlaceKind.OTHER -> R.drawable.figma_scan
+            else -> R.drawable.figma_sns_result_home
+        })
+    }
+}
+
+@Composable
+internal fun PostThumb(post: SnsPostPreview?, size: Dp, corner: Dp, modifier: Modifier = Modifier) {
+    val image = post?.imageUri?.let { rememberPhotoImage(it, 0) }
+    if (image is PhotoImage.Loaded) Image(image.bitmap, contentDescription = post.title,
+        modifier = modifier.size(size).clip(RoundedCornerShape(corner)), contentScale = ContentScale.Crop)
+    else Box(modifier.size(size).clip(RoundedCornerShape(corner)).background(KkokColors.Gray100))
+}
+
+/** Simple chevron (Figma icon/chev, icon/down). */
+@Composable
+internal fun Chevron(down: Boolean, color: Color, size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width; val h = this.size.height; val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            if (down) { moveTo(w * .25f, h * .38f); lineTo(w * .5f, h * .62f); lineTo(w * .75f, h * .38f) }
+            else { moveTo(w * .38f, h * .25f); lineTo(w * .62f, h * .5f); lineTo(w * .38f, h * .75f) }
+        }
+        drawPath(path, color, style = stroke)
+    }
+}
+
+internal fun radiusLabel(meters: Int) = if (meters >= 1_000) "${meters / 1_000}km" else "${meters}m"
+
+@Composable
+internal fun ResultCard(
+    background: Color = KkokColors.White,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(background).padding(16.dp),

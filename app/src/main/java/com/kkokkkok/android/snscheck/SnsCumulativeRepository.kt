@@ -5,6 +5,7 @@ import com.kkokkkok.android.protection.hasEditableClues
 import android.content.Context
 import android.net.Uri
 import androidx.annotation.DrawableRes
+import com.kkokkkok.android.analysis.ClueRisk
 import com.kkokkkok.android.network.InstallationIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,6 +22,8 @@ data class SnsPlaceOption(
     val detail: String,
     val metadata: String,
     val kind: SnsPlaceKind,
+    val radiusMeters: Int = 300,
+    val address: String = "",
 )
 
 enum class SnsPlaceKind { HOME, SCHOOL, OTHER }
@@ -35,6 +38,7 @@ data class SnsPostPreview(
     val title: String = "사진",
     val locationStatus: String = "unavailable",
     val createdAt: String = "",
+    val capturedAt: String = "",
 )
 
 data class SnsExposureCue(val id: String, val title: String, val postCount: Int, val detail: String = "")
@@ -46,7 +50,16 @@ data class CumulativeGroupSummary(
     val visitDays: Int,
     val distanceBand: String,
     val evidence: List<String>,
+    val assetIds: List<String> = emptyList(),
+    /** The riskiest cue in the group, from the cue strengths the run reports. */
+    val risk: ClueRisk? = null,
+    /** Cue titles by how many photos show them, most first. */
+    val cueTitles: List<GroupCue> = emptyList(),
+    /** Photos in the group that show at least one cue. */
+    val cueAssetIds: Set<String> = emptySet(),
 )
+
+data class GroupCue(val title: String, val photoCount: Int)
 
 data class SnsExposureResult(
     val sampleScore: Int?,
@@ -67,6 +80,8 @@ interface SnsCumulativeRepository {
     suspend fun getPlaceOptions(): List<SnsPlaceOption>
     suspend fun getPostPreviews(placeId: String): List<SnsPostPreview>
     suspend fun getLinkedAssetIds(placeId: String): Set<String>
+    /** "이 장소 아님": the photos are no longer linked to the place. */
+    suspend fun unlinkAssets(placeId: String, assetIds: Collection<String>) {}
     suspend fun getExposureResult(
         placeId: String,
         selectedPostIds: Set<String>,
@@ -100,6 +115,8 @@ class BackendSnsCumulativeRepository(
                     "school" -> SnsPlaceKind.SCHOOL
                     else -> SnsPlaceKind.OTHER
                 },
+                radiusMeters = radius,
+                address = if (place.isNull("address")) "" else place.optString("address"),
             )
         }
     }
@@ -122,6 +139,7 @@ class BackendSnsCumulativeRepository(
                     title = labels.firstOrNull() ?: "저장된 사진",
                     locationStatus = asset.optString("locationStatus", "unavailable"),
                     createdAt = createdAt,
+                    capturedAt = if (asset.isNull("capturedAt")) "" else asset.optString("capturedAt"),
                 ))
             }
         }
@@ -144,6 +162,16 @@ class BackendSnsCumulativeRepository(
     override suspend fun getLinkedAssetIds(placeId: String): Set<String> = withContext(Dispatchers.IO) {
         val assets = getArray("/api/places/$placeId/assets")
         (0 until assets.length()).mapNotNull { assets.optJSONObject(it)?.optString("assetId")?.takeIf(String::isNotBlank) }.toSet()
+    }
+
+    override suspend fun unlinkAssets(placeId: String, assetIds: Collection<String>) = withContext(Dispatchers.IO) {
+        for (id in assetIds) {
+            val connection = openConnection("/api/places/$placeId/assets/$id", installationScoped = true, method = "DELETE")
+            try {
+                val code = com.kkokkkok.android.pilot.PilotCredentials.responseCode(connection)
+                if (code !in 200..299 && code != 404) throw IOException("장소 연결을 풀지 못했어요.")
+            } finally { connection.disconnect() }
+        }
     }
 
     override suspend fun getExposureResult(
@@ -171,47 +199,8 @@ class BackendSnsCumulativeRepository(
         parseResult(response, selected)
     }
 
-    internal fun parseResult(response: JSONObject, selected: List<SnsPostPreview>): SnsExposureResult {
-        val groups = response.optJSONArray("groups").objects().mapIndexed { index, group ->
-            val evidence = group.optJSONArray("evidence").objects()
-            CumulativeGroupSummary(
-                id = group.optString("groupId", "group-$index"),
-                name = group.optString("name", "장소 묶음"),
-                photoCount = group.optInt("photoCount"),
-                independentPhotoCount = group.optInt("independentPhotoCount"),
-                visitDays = group.optInt("visitDays"),
-                distanceBand = group.optString("placeDistanceBand"),
-                evidence = evidence.map { it.optString("title") }.distinct(),
-            )
-        }
-        val excludedRows = response.optJSONArray("excluded").objects()
-        val excluded = excludedRows.map { item ->
-            val title = selected.firstOrNull { it.id == item.optString("assetId") }?.title ?: "사진"
-            "$title · ${item.optString("reason")}"
-        }
-        val excludedIds = excludedRows.mapTo(mutableSetOf()) { it.optString("assetId") }
-        val cues = groups.filter { it.evidence.isNotEmpty() && it.independentPhotoCount >= 2 }.map {
-            SnsExposureCue(it.id, it.name, it.independentPhotoCount, "${it.visitDays}일 방문 · ${it.evidence.joinToString(" · ")}")
-        }
-        return SnsExposureResult(
-            sampleScore = if (response.isNull("score")) null else response.optInt("score"),
-            sampleRiskLabel = when (response.optString("riskLevel")) {
-                "high" -> "높음"
-                "caution" -> "주의"
-                "low" -> "낮음"
-                else -> "미산정"
-            },
-            selectedPostCount = selected.size,
-            cues = cues,
-            posts = selected.filterNot { it.id in excludedIds },
-            isMock = response.optBoolean("mock", false),
-            algorithmVersion = response.optString("algorithmVersion"),
-            scoreStatus = response.optString("scoreStatus"),
-            notice = response.optString("scoreNotice"),
-            groups = groups,
-            excluded = excluded,
-        )
-    }
+    internal fun parseResult(response: JSONObject, selected: List<SnsPostPreview>): SnsExposureResult =
+        parseCumulativeResult(response, selected)
 
     private fun cachePhoto(assetId: String): Uri {
         previewCache.mkdirs()
@@ -267,11 +256,70 @@ class BackendSnsCumulativeRepository(
         return body
     }
 
-    private fun JSONArray?.objects(): List<JSONObject> = this?.let { array ->
-        (0 until array.length()).mapNotNull { array.optJSONObject(it) }
-    }.orEmpty()
-
-    private fun JSONArray?.stringItems(): List<String> = this?.let { array ->
-        (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
-    }.orEmpty()
 }
+
+/** Parses a cumulative run; photos the run excluded drop out of [SnsExposureResult.posts]. */
+internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostPreview>): SnsExposureResult {
+    val groups = response.optJSONArray("groups").objects().mapIndexed { index, group ->
+        val evidence = group.optJSONArray("evidence").objects()
+        val cueTitles = evidence.groupBy { it.optString("title") }.filterKeys(String::isNotBlank)
+            .map { (title, rows) -> GroupCue(title, rows.map { it.optString("assetId") }.distinct().size) }
+            .sortedByDescending { it.photoCount }
+        CumulativeGroupSummary(
+            id = group.optString("groupId", "group-$index"),
+            name = group.optString("name", "장소 묶음"),
+            photoCount = group.optInt("photoCount"),
+            independentPhotoCount = group.optInt("independentPhotoCount"),
+            visitDays = group.optInt("visitDays"),
+            distanceBand = group.optString("placeDistanceBand"),
+            evidence = evidence.map { it.optString("title") }.distinct(),
+            assetIds = group.optJSONArray("assetIds").stringItems(),
+            risk = evidence.maxOfOrNull { it.optDouble("specificity", 0.0) }?.toClueRisk(),
+            cueTitles = cueTitles,
+            cueAssetIds = evidence.map { it.optString("assetId") }.filter(String::isNotBlank).toSet(),
+        )
+    }
+    val excludedRows = response.optJSONArray("excluded").objects()
+    val excluded = excludedRows.map { item ->
+        val title = selected.firstOrNull { it.id == item.optString("assetId") }?.title ?: "사진"
+        "$title · ${item.optString("reason")}"
+    }
+    val excludedIds = excludedRows.mapTo(mutableSetOf()) { it.optString("assetId") }
+    val cues = groups.filter { it.evidence.isNotEmpty() && it.independentPhotoCount >= 2 }.map {
+        SnsExposureCue(it.id, it.name, it.independentPhotoCount, "${it.visitDays}일 방문 · ${it.evidence.joinToString(" · ")}")
+    }
+    return SnsExposureResult(
+        sampleScore = if (response.isNull("score")) null else response.optInt("score"),
+        sampleRiskLabel = when (response.optString("riskLevel")) {
+            "high" -> "높음"
+            "caution" -> "주의"
+            "low" -> "낮음"
+            else -> "미산정"
+        },
+        selectedPostCount = selected.size,
+        cues = cues,
+        posts = selected.filterNot { it.id in excludedIds },
+        isMock = response.optBoolean("mock", false),
+        algorithmVersion = response.optString("algorithmVersion"),
+        scoreStatus = response.optString("scoreStatus"),
+        notice = response.optString("scoreNotice"),
+        groups = groups,
+        excluded = excluded,
+    )
+}
+
+/** The cumulative run's cue strengths (1.0 지점, 0.6 주의, 0.2 낮음) as the single-photo levels. */
+private fun Double.toClueRisk(): ClueRisk? = when {
+    this >= 1.0 -> ClueRisk.HIGH
+    this >= 0.6 -> ClueRisk.CAUTION
+    this > 0 -> ClueRisk.LOW
+    else -> null
+}
+
+private fun JSONArray?.objects(): List<JSONObject> = this?.let { array ->
+    (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+}.orEmpty()
+
+private fun JSONArray?.stringItems(): List<String> = this?.let { array ->
+    (0 until array.length()).mapNotNull { array.optString(it).takeIf(String::isNotBlank) }
+}.orEmpty()

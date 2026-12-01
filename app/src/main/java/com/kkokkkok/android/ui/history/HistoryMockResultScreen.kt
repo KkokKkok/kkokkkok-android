@@ -35,11 +35,12 @@ import com.kkokkkok.android.ui.design.KkokTypography
 
 /** Shows the existing result layout with synthetic artwork and local example content. */
 @Composable
-internal fun HistoryRecordResultScreen(record: HistoryRecord, onProtect: () -> Unit = {}, onCumulativeProtect: (() -> Unit)? = null,
+internal fun HistoryRecordResultScreen(record: HistoryRecord, onProtect: () -> Unit = {}, onCumulativeProtect: ((List<String>?) -> Unit)? = null,
     preparingProtection: Boolean = false, protectionMessage: String? = null, onFinish: (() -> Unit)? = null, onBack: () -> Unit) {
     if (record.cumulativeResult != null) {
-        com.kkokkkok.android.ui.snscheck.CumulativeResultScreen(record.cumulativeResult, record.cumulativePlace, onBack, onBack, onBack,
-            onProtect = onCumulativeProtect, preparingProtection = preparingProtection, protectionMessage = protectionMessage)
+        // Saved results open read-only groups: the group detail lives in the cumulative flow.
+        com.kkokkkok.android.ui.snscheck.CumulativeResultScreen(record.cumulativeResult, record.cumulativePlace, onBack, onBack,
+            onOpenGroup = null, onProtect = onCumulativeProtect, preparingProtection = preparingProtection, protectionMessage = protectionMessage)
         return
     }
     val uri = record.photoUri

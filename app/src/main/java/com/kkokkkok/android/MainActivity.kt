@@ -347,7 +347,7 @@ internal fun KkokKkokApp(
             HistoryRecordResultScreen(selectedRecord,
                 onFinish = { finishInspection() },
                 onCumulativeProtect = selectedRecord.cumulativeResult?.let { result ->
-                    { snsCumulative.prepareProtection(result) { startCumulativeEdit(it, true) } }
+                    { ids: List<String>? -> snsCumulative.prepareProtection(result, ids) { startCumulativeEdit(it, true) } }
                 },
                 preparingProtection = cumulativeState.preparingProtection,
                 protectionMessage = cumulativeState.protectionMessage,

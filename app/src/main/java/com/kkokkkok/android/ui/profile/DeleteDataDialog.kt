@@ -126,3 +126,37 @@ internal fun LogoutDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
         }
     }
 }
+
+/** Two-button confirmation in the same modal style (e.g. "이 장소 아님"). */
+@Composable
+internal fun ConfirmDialog(title: String, body: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        val window = (LocalView.current.parent as DialogWindowProvider).window
+        SideEffect { window.setDimAmount(0f) }
+        Box(Modifier.fillMaxSize().background(KkokColors.Ink.copy(alpha = .45f)).padding(24.dp),
+            contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 320.dp).fillMaxWidth()
+                    .shadow(16.dp, RoundedCornerShape(28.dp),
+                        ambientColor = KkokColors.Ink.copy(alpha = .18f), spotColor = KkokColors.Ink.copy(alpha = .18f))
+                    .background(KkokColors.White, RoundedCornerShape(28.dp))
+                    .semantics { paneTitle = title }
+                    .testTag("confirm-dialog")
+                    .padding(start = 22.dp, end = 22.dp, top = 26.dp, bottom = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                KkokText(title, Modifier.fillMaxWidth(), KkokTypography.TitleLarge.copy(textAlign = TextAlign.Center))
+                KkokText(body, Modifier.fillMaxWidth(),
+                    KkokTypography.BodyMedium.copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Paragraph), KkokColors.Gray600)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DialogButton("취소", Modifier.weight(1f), destructive = false, onClick = onDismiss)
+                    DialogButton(confirm, Modifier.weight(1f).testTag("confirm-dialog-confirm"), destructive = true, onClick = onConfirm)
+                }
+            }
+        }
+    }
+}

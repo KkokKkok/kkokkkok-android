@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ fun SnsCumulativeFlow(
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler {
         when (state.step) {
+            SnsCumulativeStep.GROUP -> viewModel.setStep(SnsCumulativeStep.RESULT)
             SnsCumulativeStep.RESULT -> viewModel.setStep(SnsCumulativeStep.POSTS)
             SnsCumulativeStep.POSTS -> viewModel.setStep(SnsCumulativeStep.PLACE)
             SnsCumulativeStep.PLACE -> viewModel.setStep(SnsCumulativeStep.INTRO)
@@ -133,13 +135,27 @@ fun SnsCumulativeFlow(
                 place = state.places.firstOrNull { it.id == state.selectedPlaceId },
                 onBack = { viewModel.setStep(SnsCumulativeStep.POSTS) },
                 onOtherPlace = { viewModel.setStep(SnsCumulativeStep.PLACE) },
-                onProtect = { viewModel.prepareProtection(onReady = onProtect) },
+                onOpenGroup = viewModel::openGroup,
+                onProtect = { ids -> viewModel.prepareProtection(assetIds = ids, onReady = onProtect) },
                 preparingProtection = state.preparingProtection,
                 protectionMessage = state.protectionMessage,
-                onConfirm = {
-                    viewModel.setStep(SnsCumulativeStep.INTRO)
-                    onClose()
-                },
+            )
+        }
+        SnsCumulativeStep.GROUP -> {
+            val result = state.result
+            val groupId = state.selectedGroupId
+            if (result == null || groupId == null) LaunchedEffect(Unit) { viewModel.setStep(SnsCumulativeStep.RESULT) }
+            else GroupDetailScreen(
+                result = result,
+                place = state.places.firstOrNull { it.id == state.selectedPlaceId },
+                groupId = groupId,
+                onBack = { viewModel.setStep(SnsCumulativeStep.RESULT) },
+                onSelectGroup = viewModel::openGroup,
+                onProtect = { ids -> viewModel.prepareProtection(assetIds = ids, onReady = onProtect) },
+                onNotThisPlace = { id -> viewModel.excludeGroup(id, onFailed = onMessage) },
+                preparingProtection = state.preparingProtection,
+                excluding = state.excludingGroup,
+                protectionMessage = state.protectionMessage,
             )
         }
     }

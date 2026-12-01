@@ -24,11 +24,14 @@ data class SnsCumulativeState(
     val resultError: Boolean = false,
     val preparingProtection: Boolean = false,
     val protectionMessage: String? = null,
+    /** Group shown in [SnsCumulativeStep.GROUP]. */
+    val selectedGroupId: String? = null,
+    val excludingGroup: Boolean = false,
 ) {
     val selectedPostCount get() = selectedPostIds.size
 }
 
-enum class SnsCumulativeStep { INTRO, PLACE, POSTS, RESULT }
+enum class SnsCumulativeStep { INTRO, PLACE, POSTS, RESULT, GROUP }
 
 class SnsCumulativeViewModel(
     private val repository: SnsCumulativeRepository = PreviewSnsCumulativeRepository,
@@ -44,21 +47,26 @@ class SnsCumulativeViewModel(
         mutableState.value = mutableState.value.copy(preparingProtection = false, protectionMessage = null)
     }
 
+    /** Opens the edit flow for [assetIds] (a priority photo, a group or the priority set); all posts when null. */
     fun prepareProtection(
         result: SnsExposureResult? = mutableState.value.result,
+        assetIds: List<String>? = null,
         onReady: (List<com.kkokkkok.android.protection.ProtectionSource>) -> Unit,
     ) {
         if (mutableState.value.preparingProtection || result == null || result.isMock) return
+        val posts = if (assetIds == null) result.posts
+            else assetIds.distinct().mapNotNull { id -> result.posts.firstOrNull { it.id == id } }
+        if (posts.isEmpty()) return
         placesJob?.cancel()
         mutableState.value = mutableState.value.copy(isLoading = false, preparingProtection = true, protectionMessage = null)
         protectionJob = viewModelScope.launch {
             try {
-                val prepared = repository.getProtectionSources(result.posts)
+                val prepared = repository.getProtectionSources(posts)
                 val byId = prepared.filter { it.result.hasEditableClues() }.associateBy { it.assetId }
-                val ordered = result.posts.distinctBy { it.id }.mapNotNull { byId[it.id] }
+                val ordered = posts.distinctBy { it.id }.mapNotNull { byId[it.id] }
                 val message = when {
                     ordered.isEmpty() -> "편집할 단서가 없어요. 완료된 실제 사진 검사와 단서 영역이 필요해요."
-                    ordered.size < result.posts.size -> "${result.posts.size}장 중 편집 가능한 ${ordered.size}장을 순서대로 열어요. 나머지는 완료된 검사나 편집할 단서 영역이 없어요."
+                    ordered.size < posts.size -> "${posts.size}장 중 편집 가능한 ${ordered.size}장을 순서대로 열어요. 나머지는 완료된 검사나 편집할 단서 영역이 없어요."
                     else -> null
                 }
                 mutableState.value = mutableState.value.copy(preparingProtection = false, protectionMessage = message)
@@ -74,7 +82,35 @@ class SnsCumulativeViewModel(
     fun setStep(step: SnsCumulativeStep) {
         cancelProtectionPreparation()
         resultJob?.cancel()
-        mutableState.value = mutableState.value.copy(step = step, isAnalyzing = false, resultError = false)
+        mutableState.value = mutableState.value.copy(step = step, isAnalyzing = false, resultError = false, excludingGroup = false)
+    }
+
+    fun openGroup(groupId: String) {
+        if (mutableState.value.result?.groups?.none { it.id == groupId } != false) return
+        cancelProtectionPreparation()
+        mutableState.value = mutableState.value.copy(step = SnsCumulativeStep.GROUP, selectedGroupId = groupId)
+    }
+
+    /** "이 장소 아님": unlinks the group's photos from the place, drops them from the selection and runs again. */
+    fun excludeGroup(groupId: String, onFailed: (String) -> Unit = {}) {
+        val snapshot = mutableState.value
+        val group = snapshot.result?.groups?.firstOrNull { it.id == groupId } ?: return
+        if (snapshot.excludingGroup || snapshot.isAnalyzing) return
+        cancelProtectionPreparation()
+        mutableState.value = snapshot.copy(excludingGroup = true)
+        resultJob = viewModelScope.launch {
+            try {
+                repository.unlinkAssets(snapshot.selectedPlaceId, group.assetIds)
+                val remaining = mutableState.value.selectedPostIds - group.assetIds.toSet()
+                mutableState.value = mutableState.value.copy(selectedPostIds = remaining, excludingGroup = false,
+                    selectedGroupId = null, step = if (remaining.isEmpty()) SnsCumulativeStep.POSTS else SnsCumulativeStep.RESULT)
+                if (remaining.isNotEmpty()) showResult()
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(excludingGroup = false)
+                onFailed("장소에서 빼지 못했어요. 연결을 확인하고 다시 시도해 주세요.")
+            }
+        }
     }
 
     init { load() }

@@ -15,6 +15,9 @@ fun groupViews(result: SnsExposureResult): List<GroupView> =
         .thenByDescending { it.photoCount })
         .mapIndexed { index, group -> GroupView("G${index + 1}", group, groupTitle(group)) }
 
+/** Figma 3-4: groups where two or more photos show a cue, to confirm they belong to the place. */
+fun groupsToConfirm(result: SnsExposureResult): List<GroupView> = groupViews(result).filter { it.group.cueAssetIds.size >= 2 }
+
 /** "500m 이내" for the run's distance band from the place. */
 fun bandLabel(band: String): String? = when (band) {
     "within_500m" -> "500m 이내"

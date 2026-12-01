@@ -55,4 +55,9 @@ class CumulativeGroupsTest {
         // "near" has three cue photos; "edge" one; "far" has two photos but only "e" shows a cue.
         assertEquals(3, repeatedPostCount(parseCumulativeResult(response, posts)))
     }
+
+    @Test fun asksOnlyAboutGroupsWithCuesInTwoOrMorePhotos() {
+        // "near" has three cue photos; "edge" has one photo and "far" only one cue photo.
+        assertEquals(listOf("near"), groupsToConfirm(parseCumulativeResult(response, posts)).map { it.group.id })
+    }
 }

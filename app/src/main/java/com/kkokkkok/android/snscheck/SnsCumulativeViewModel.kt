@@ -27,11 +27,13 @@ data class SnsCumulativeState(
     /** Group shown in [SnsCumulativeStep.GROUP]. */
     val selectedGroupId: String? = null,
     val excludingGroup: Boolean = false,
+    /** Groups answered "아니에요" in [SnsCumulativeStep.CONFIRM]. */
+    val rejectedGroupIds: Set<String> = emptySet(),
 ) {
     val selectedPostCount get() = selectedPostIds.size
 }
 
-enum class SnsCumulativeStep { INTRO, PLACE, POSTS, RESULT, GROUP }
+enum class SnsCumulativeStep { INTRO, PLACE, POSTS, CONFIRM, RESULT, GROUP }
 
 class SnsCumulativeViewModel(
     private val repository: SnsCumulativeRepository = PreviewSnsCumulativeRepository,
@@ -91,20 +93,35 @@ class SnsCumulativeViewModel(
         mutableState.value = mutableState.value.copy(step = SnsCumulativeStep.GROUP, selectedGroupId = groupId)
     }
 
+    /** 3-4 "이 장소 단서인가요?" answer for one group. */
+    fun answerGroup(groupId: String, belongs: Boolean) {
+        val state = mutableState.value
+        mutableState.value = state.copy(rejectedGroupIds = if (belongs) state.rejectedGroupIds - groupId else state.rejectedGroupIds + groupId)
+    }
+
+    /** 3-4 "누적 위험 확인하기": groups answered "아니에요" leave the place before the result. */
+    fun confirmGroups(onFailed: (String) -> Unit = {}) {
+        val rejected = mutableState.value.rejectedGroupIds
+        if (rejected.isEmpty()) setStep(SnsCumulativeStep.RESULT) else excludeGroups(rejected, onFailed)
+    }
+
     /** "이 장소 아님": unlinks the group's photos from the place, drops them from the selection and runs again. */
-    fun excludeGroup(groupId: String, onFailed: (String) -> Unit = {}) {
+    fun excludeGroup(groupId: String, onFailed: (String) -> Unit = {}) = excludeGroups(setOf(groupId), onFailed)
+
+    private fun excludeGroups(groupIds: Set<String>, onFailed: (String) -> Unit) {
         val snapshot = mutableState.value
-        val group = snapshot.result?.groups?.firstOrNull { it.id == groupId } ?: return
-        if (snapshot.excludingGroup || snapshot.isAnalyzing) return
+        val assetIds = snapshot.result?.groups?.filter { it.id in groupIds }?.flatMap { it.assetIds }?.toSet() ?: return
+        if (assetIds.isEmpty() || snapshot.excludingGroup || snapshot.isAnalyzing) return
         cancelProtectionPreparation()
         mutableState.value = snapshot.copy(excludingGroup = true)
         resultJob = viewModelScope.launch {
             try {
-                repository.unlinkAssets(snapshot.selectedPlaceId, group.assetIds)
-                val remaining = mutableState.value.selectedPostIds - group.assetIds.toSet()
+                repository.unlinkAssets(snapshot.selectedPlaceId, assetIds)
+                val remaining = mutableState.value.selectedPostIds - assetIds
                 mutableState.value = mutableState.value.copy(selectedPostIds = remaining, excludingGroup = false,
-                    selectedGroupId = null, step = if (remaining.isEmpty()) SnsCumulativeStep.POSTS else SnsCumulativeStep.RESULT)
-                if (remaining.isNotEmpty()) showResult()
+                    selectedGroupId = null, rejectedGroupIds = emptySet(),
+                    step = if (remaining.isEmpty()) SnsCumulativeStep.POSTS else SnsCumulativeStep.RESULT)
+                if (remaining.isNotEmpty()) showResult(confirm = false)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 mutableState.value = mutableState.value.copy(excludingGroup = false)
@@ -160,11 +177,12 @@ class SnsCumulativeViewModel(
         mutableState.value = state.copy(selectedPostIds = selected)
     }
 
-    fun showResult() {
+    /** Runs the cumulative analysis; with [confirm], groups to check go through 3-4 before the result. */
+    fun showResult(confirm: Boolean = true) {
         val snapshot = mutableState.value
         if (snapshot.isAnalyzing || snapshot.selectedPostIds.isEmpty()) return
         resultJob = viewModelScope.launch {
-            mutableState.value = snapshot.copy(isAnalyzing = true, resultError = false, result = null)
+            mutableState.value = snapshot.copy(isAnalyzing = true, resultError = false, result = null, rejectedGroupIds = emptySet())
             try {
                 val result = repository.getExposureResult(
                     placeId = snapshot.selectedPlaceId,
@@ -172,7 +190,8 @@ class SnsCumulativeViewModel(
                     manualLocations = snapshot.manualLocations,
                 )
                 mutableState.value = mutableState.value.copy(
-                    result = result, step = SnsCumulativeStep.RESULT, isAnalyzing = false,
+                    result = result, isAnalyzing = false,
+                    step = if (confirm && groupsToConfirm(result).isNotEmpty()) SnsCumulativeStep.CONFIRM else SnsCumulativeStep.RESULT,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled

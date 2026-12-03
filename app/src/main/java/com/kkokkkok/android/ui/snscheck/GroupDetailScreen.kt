@@ -38,7 +38,9 @@ import com.kkokkkok.android.snscheck.GroupView
 import com.kkokkkok.android.snscheck.SnsExposureResult
 import com.kkokkkok.android.snscheck.SnsPlaceOption
 import com.kkokkkok.android.snscheck.bandLabel
+import com.kkokkkok.android.snscheck.approximateDistance
 import com.kkokkkok.android.snscheck.groupViews
+import com.kkokkkok.android.snscheck.groupZone
 import com.kkokkkok.android.snscheck.sharedCues
 import com.kkokkkok.android.snscheck.shortName
 import com.kkokkkok.android.ui.design.FigmaIcon
@@ -48,8 +50,8 @@ import com.kkokkkok.android.ui.design.KkokTypography
 import com.kkokkkok.android.ui.profile.ConfirmDialog
 
 /**
- * Figma 3-7 그룹 상세. Swipe left or right to move between groups (1 / 3). The map needs photo coordinates the
- * cumulative API does not return yet.
+ * Figma 3-7 그룹 상세. Swipe left or right to move between groups (1 / 3). The map is shown when the run gave
+ * the group a position (login mode only).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -93,6 +95,8 @@ internal fun GroupDetailScreen(
             protectionMessage?.let { KkokText(it, Modifier.padding(top = 8.dp), KkokTypography.BodySmall, KkokColors.Gray600) }
         },
     ) {
+        if (group.group.map != null && place?.center != null) ExposureMap(result, place, Modifier.fillMaxWidth().aspectRatio(348f / 371f),
+            selectedGroupId = group.group.id, chip = "${place.name} · 반경 ${radiusLabel(place.radiusMeters)}")
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(KkokColors.White)
             .pointerInput(groups, index) {
                 var drag = 0f
@@ -141,10 +145,13 @@ internal fun GroupDetailScreen(
                     }
                 }
             }
+            // What the run found for this group when it read the photos together; the general note otherwise.
+            val warning = result.crossWarnings.firstOrNull { it.groupId == group.group.id }
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(KkokColors.Point.copy(alpha = .35f)).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FigmaIcon(R.drawable.figma_layers)
-                KkokText("이 사진들은 한 장씩은 괜찮아도, 함께 보면 ${place.shortName()} 위치를 좁힐 수 있어요",
+                if (warning != null) Box(Modifier.weight(1f)) { CrossWarningBody(warning, group.label, result.posts) }
+                else KkokText("이 사진들은 한 장씩은 괜찮아도, 함께 보면 ${place.shortName()} 위치를 좁힐 수 있어요",
                     Modifier.weight(1f), KkokTypography.BodySmall.copy(lineBreak = LineBreak.Heading))
             }
             if (groups.size > 1) KkokText("옆으로 넘겨 다른 그룹을 볼 수 있어요", Modifier.fillMaxWidth()
@@ -160,5 +167,10 @@ internal fun GroupDetailScreen(
     )
 }
 
-private fun detailMeta(group: GroupView, place: SnsPlaceOption?): String? =
-    bandLabel(group.group.distanceBand)?.let { "${place?.name ?: place.shortName()}에서 $it" }
+/** "보호 반경 300m 안 · 우리 집에서 약 80m" (Figma 3-7); the distance band alone when the run gave no position. */
+internal fun detailMeta(group: GroupView, place: SnsPlaceOption?): String? {
+    val name = place?.name ?: place.shortName()
+    val map = group.group.map ?: return bandLabel(group.group.distanceBand)?.let { "${name}에서 $it" }
+    val zone = groupZone(group.group, place)?.let { "보호 반경 ${radiusLabel(place?.radiusMeters ?: 300)} ${it.label.removePrefix("반경 ")}" }
+    return listOfNotNull(zone, "${name}에서 ${approximateDistance(map.distanceMeters)}").joinToString(" · ")
+}

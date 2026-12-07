@@ -9,13 +9,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.kkokkkok.android.location.GeoPoint
+import java.time.LocalDate
 
 data class SnsCumulativeState(
     val places: List<SnsPlaceOption> = emptyList(),
     val posts: List<SnsPostPreview> = emptyList(),
     val selectedPlaceId: String = "home",
     val selectedPostIds: Set<String> = emptySet(),
-    val manualLocations: Map<String, Pair<String, String>> = emptyMap(),
+    val manualCaptures: Map<String, ManualCapture> = emptyMap(),
     val step: SnsCumulativeStep = SnsCumulativeStep.INTRO,
     val isLoading: Boolean = true,
     val hasError: Boolean = false,
@@ -136,7 +138,7 @@ class SnsCumulativeViewModel(
         if (mutableState.value.places.none { it.id == id } || mutableState.value.selectedPlaceId == id) return
         mutableState.value = mutableState.value.copy(
             selectedPlaceId = id, posts = emptyList(), selectedPostIds = emptySet(),
-            manualLocations = emptyMap(), isLoading = true, hasError = false,
+            manualCaptures = emptyMap(), isLoading = true, hasError = false,
         )
         placesJob?.cancel()
         placesJob = viewModelScope.launch { loadPosts(id) }
@@ -149,13 +151,28 @@ class SnsCumulativeViewModel(
         load()
     }
 
-    fun updateManualLatitude(id: String, value: String) = updateManualLocation(id, latitude = value)
-    fun updateManualLongitude(id: String, value: String) = updateManualLocation(id, longitude = value)
+    /** Typing in the address field drops the point picked before, so only a chosen result is sent. */
+    fun updateManualAddress(id: String, value: String) = updateManualCapture(id) { it.copy(address = value, point = null) }
 
-    private fun updateManualLocation(id: String, latitude: String? = null, longitude: String? = null) {
-        val current = mutableState.value.manualLocations[id] ?: ("" to "")
-        mutableState.value = mutableState.value.copy(manualLocations = mutableState.value.manualLocations +
-            (id to ((latitude ?: current.first) to (longitude ?: current.second))))
+    fun pickManualLocation(id: String, point: GeoPoint, label: String) =
+        updateManualCapture(id) { it.copy(address = label.ifBlank { it.address }, point = point) }
+
+    fun updateManualDate(id: String, date: LocalDate) = updateManualCapture(id) { it.copy(date = date) }
+
+    private fun updateManualCapture(id: String, change: (ManualCapture) -> ManualCapture) {
+        val captures = mutableState.value.manualCaptures
+        mutableState.value = mutableState.value.copy(manualCaptures = captures + (id to change(captures[id] ?: ManualCapture())))
+    }
+
+    /** First selected photo still missing a picked address or a date, with what to ask for; null when complete. */
+    fun missingManualCapture(): String? {
+        val state = mutableState.value
+        for (post in state.posts.filter { it.id in state.selectedPostIds }) {
+            val manual = state.manualCaptures[post.id]
+            if (post.needsManualLocation && manual?.point == null) return "${post.title}: 촬영 주소를 검색해 골라 주세요."
+            if (post.needsManualDate && manual?.date == null) return "${post.title}: 촬영 날짜를 선택해 주세요."
+        }
+        return null
     }
 
     fun togglePost(id: String) {
@@ -187,7 +204,7 @@ class SnsCumulativeViewModel(
                 val result = repository.getExposureResult(
                     placeId = snapshot.selectedPlaceId,
                     selectedPostIds = snapshot.selectedPostIds,
-                    manualLocations = snapshot.manualLocations,
+                    manualCaptures = snapshot.manualCaptures,
                 )
                 mutableState.value = mutableState.value.copy(
                     result = result, isAnalyzing = false,
@@ -271,6 +288,6 @@ private object PreviewSnsCumulativeRepository : SnsCumulativeRepository {
     override suspend fun getExposureResult(
         placeId: String,
         selectedPostIds: Set<String>,
-        manualLocations: Map<String, Pair<String, String>>,
+        manualCaptures: Map<String, ManualCapture>,
     ): SnsExposureResult = throw IllegalStateException("Preview repository cannot run analysis")
 }

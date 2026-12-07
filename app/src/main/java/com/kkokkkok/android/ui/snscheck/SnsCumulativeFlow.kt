@@ -2,7 +2,6 @@ package com.kkokkkok.android.ui.snscheck
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -44,9 +44,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -54,7 +53,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.app.DatePickerDialog
+import com.kkokkkok.android.BuildConfig
 import com.kkokkkok.android.R
+import com.kkokkkok.android.location.BackendGeocodingRepository
+import com.kkokkkok.android.location.GeoPoint
+import com.kkokkkok.android.location.GeocodingRepository
+import com.kkokkkok.android.snscheck.ManualCapture
+import com.kkokkkok.android.ui.map.LocationPicker
+import java.time.LocalDate
 import com.kkokkkok.android.snscheck.SnsCumulativeState
 import com.kkokkkok.android.snscheck.SnsCumulativeViewModel
 import com.kkokkkok.android.snscheck.SnsCumulativeStep
@@ -78,6 +85,7 @@ fun SnsCumulativeFlow(
     onAddPlace: () -> Unit,
     onMessage: (String) -> Unit,
     onProtect: (List<com.kkokkkok.android.protection.ProtectionSource>) -> Unit = {},
+    geocoding: GeocodingRepository = remember { BackendGeocodingRepository(BuildConfig.BACKEND_BASE_URL) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler {
@@ -107,16 +115,13 @@ fun SnsCumulativeFlow(
             onBack = { viewModel.setStep(SnsCumulativeStep.PLACE) },
             onToggle = viewModel::togglePost,
             onSelectAll = viewModel::selectAllVisible,
-            onLatitude = viewModel::updateManualLatitude,
-            onLongitude = viewModel::updateManualLongitude,
+            geocoding = geocoding,
+            onAddress = viewModel::updateManualAddress,
+            onPickLocation = viewModel::pickManualLocation,
+            onDate = viewModel::updateManualDate,
             onAnalyze = {
                 if (state.selectedPostCount == 0) onMessage("게시물을 한 개 이상 선택해 주세요.")
-                else {
-                    val missing = state.posts.filter { it.id in state.selectedPostIds && it.locationStatus != "available" && it.locationStatus != "manual" }
-                    val incomplete = missing.firstOrNull { state.manualLocations[it.id]?.first.isNullOrBlank() || state.manualLocations[it.id]?.second.isNullOrBlank() }
-                    if (incomplete != null) onMessage("${incomplete.title}: 촬영 위도와 경도를 입력해 주세요.")
-                    else viewModel.showResult()
-                }
+                else viewModel.missingManualCapture()?.let(onMessage) ?: viewModel.showResult()
             },
             onRetry = viewModel::retry,
         )
@@ -240,7 +245,7 @@ private fun IntroScreen(onBack: () -> Unit, onStart: () -> Unit) {
                 "쌓인 게시물 속에 생활권이 드러나 있진 않을까요?",
                 style = KkokTypography.HeadlineSmall.copy(lineBreak = LineBreak.Simple),
             )
-            KkokText("같은 배경이 반복되면 사진 한 장보다 더 많은 걸 알려줄 수 있어요.", style = KkokTypography.BodySmall)
+            KkokText("같은 배경이 반복되면\n사진 한 장보다 더 많은 걸 알려줄 수 있어요.", style = KkokTypography.BodySmall)
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(KkokColors.White).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -255,7 +260,7 @@ private fun IntroScreen(onBack: () -> Unit, onStart: () -> Unit) {
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FigmaIcon(R.drawable.figma_lock)
-            KkokText("실제 저장 사진과 완료된 분석 기록을 사용해요. SNS 계정 연결은 제외했어요.", style = KkokTypography.BodySmall, color = KkokColors.Gray500)
+            KkokText("실제 저장 사진과 완료된 분석 기록을 사용해요.", style = KkokTypography.BodySmall, color = KkokColors.Gray500)
         }
     }
 }
@@ -389,8 +394,10 @@ private fun PostsScreen(
     onBack: () -> Unit,
     onToggle: (String) -> Unit,
     onSelectAll: (List<String>) -> Unit,
-    onLatitude: (String, String) -> Unit,
-    onLongitude: (String, String) -> Unit,
+    geocoding: GeocodingRepository,
+    onAddress: (String, String) -> Unit,
+    onPickLocation: (String, GeoPoint, String) -> Unit,
+    onDate: (String, LocalDate) -> Unit,
     onAnalyze: () -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -441,7 +448,16 @@ private fun PostsScreen(
             }
             state.posts.isEmpty() -> KkokText("서비스에 저장된 사진이 없어요. 먼저 사진을 올리고 단독 검사를 완료해 주세요.", Modifier.padding(vertical = 20.dp), color = KkokColors.Gray600)
             visiblePosts.isEmpty() -> KkokText("이 기간에 선택할 사진이 없어요.", Modifier.padding(vertical = 20.dp), color = KkokColors.Gray600)
-            else -> PostGrid(visiblePosts, state.selectedPostIds, selectedOrder, state.manualLocations, onToggle, onLatitude, onLongitude)
+            else -> PostGrid(visiblePosts, state.selectedPostIds, selectedOrder, onToggle)
+        }
+        // Every selected photo, including ones the period filter hides, has to be complete before analysis.
+        state.posts.filter { it.id in state.selectedPostIds && (it.needsManualLocation || it.needsManualDate) }.forEach { post ->
+            key(post.id) {
+                ManualCaptureCard(post, state.manualCaptures[post.id] ?: ManualCapture(), geocoding,
+                    onAddress = { onAddress(post.id, it) },
+                    onPickLocation = { point, label -> onPickLocation(post.id, point, label) },
+                    onDate = { onDate(post.id, it) })
+            }
         }
     }
 }
@@ -451,10 +467,7 @@ private fun PostGrid(
     posts: List<SnsPostPreview>,
     selected: Set<String>,
     selectedOrder: Map<String, Int>,
-    manualLocations: Map<String, Pair<String, String>>,
     onToggle: (String) -> Unit,
-    onLatitude: (String, String) -> Unit,
-    onLongitude: (String, String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         posts.chunked(3).forEach { rowPosts ->
@@ -491,31 +504,72 @@ private fun PostGrid(
                 repeat(3 - rowPosts.size) { Spacer(Modifier.weight(1f)) }
             }
         }
-        posts.filter { it.id in selected && it.locationStatus != "available" && it.locationStatus != "manual" }.forEach { post ->
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(KkokColors.White).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KkokText("${post.title}: 촬영 위치가 없어 직접 입력해 주세요.", style = KkokTypography.LabelSmall, color = KkokColors.Gray600)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManualCoordinateField("위도", manualLocations[post.id]?.first.orEmpty(), { onLatitude(post.id, it) }, Modifier.weight(1f), "cumulative-latitude-${post.id}")
-                    ManualCoordinateField("경도", manualLocations[post.id]?.second.orEmpty(), { onLongitude(post.id, it) }, Modifier.weight(1f), "cumulative-longitude-${post.id}")
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun ManualCoordinateField(label: String, value: String, onValue: (String) -> Unit, modifier: Modifier = Modifier, tag: String) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        KkokText(label, style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
-        BasicTextField(value, onValue, modifier = Modifier.testTag(tag), singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            textStyle = KkokTypography.BodySmall.copy(color = KkokColors.Ink),
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(KkokColors.Background).padding(8.dp)) {
-                    if (value.isEmpty()) KkokText("예: 37.5665", style = KkokTypography.LabelSmall, color = KkokColors.Gray400)
-                    inner()
-                }
-            })
+private fun ManualCaptureCard(
+    post: SnsPostPreview,
+    capture: ManualCapture,
+    geocoding: GeocodingRepository,
+    onAddress: (String) -> Unit,
+    onPickLocation: (GeoPoint, String) -> Unit,
+    onDate: (LocalDate) -> Unit,
+) {
+    val missing = when {
+        post.needsManualLocation && post.needsManualDate -> "촬영 위치와 날짜가"
+        post.needsManualLocation -> "촬영 위치가"
+        else -> "촬영 날짜가"
+    }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(KkokColors.White).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        KkokText("${post.title}: $missing 없어 직접 입력해 주세요.", style = KkokTypography.LabelSmall, color = KkokColors.Gray600)
+        if (post.needsManualLocation) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            KkokText("촬영 주소", style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
+            LocationPicker(
+                repository = geocoding,
+                query = capture.address,
+                onQuery = onAddress,
+                point = capture.point,
+                radiusMeters = null,
+                onPicked = onPickLocation,
+                placeholder = "도로명, 건물명, 장소 이름을 입력",
+                showMap = false,
+                fieldTag = "cumulative-address-${post.id}",
+            )
+        }
+        // Always asked alongside the address; a date the photo already has is filled in to confirm or change.
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            KkokText("촬영 날짜", style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
+            ManualDateField(capture.date ?: post.capturedDate, onDate, "cumulative-date-${post.id}")
+            if (capture.date == null && post.capturedDate != null) KkokText("사진에 기록된 날짜예요. 다르면 눌러서 바꿔 주세요.",
+                style = KkokTypography.LabelSmall, color = KkokColors.Gray500)
+        }
+    }
+}
+
+/** Year, month and day only; the platform date picker keeps out invalid and future dates. */
+@Composable
+private fun ManualDateField(date: LocalDate?, onDate: (LocalDate) -> Unit, tag: String) {
+    val context = LocalContext.current
+    val label = date?.let { "${it.year}년 ${it.monthValue}월 ${it.dayOfMonth}일" }
+    Row(
+        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(KkokColors.White)
+            .border(1.5.dp, KkokColors.Primary, RoundedCornerShape(14.dp))
+            .clickable(role = Role.Button) {
+                val initial = date ?: LocalDate.now()
+                DatePickerDialog(context, { _, year, month, day -> onDate(LocalDate.of(year, month + 1, day)) },
+                    initial.year, initial.monthValue - 1, initial.dayOfMonth,
+                ).apply { datePicker.maxDate = System.currentTimeMillis() }.show()
+            }
+            .semantics { contentDescription = label?.let { "촬영 날짜 $it, 바꾸기" } ?: "촬영 날짜 선택" }
+            .testTag(tag).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        FigmaIcon(R.drawable.figma_clock, Modifier.size(20.dp))
+        KkokText(label ?: "연도 / 월 / 일 선택", Modifier.weight(1f),
+            if (label == null) KkokTypography.BodySmall else KkokTypography.BodyMedium,
+            if (label == null) KkokColors.Gray400 else KkokColors.Ink)
     }
 }

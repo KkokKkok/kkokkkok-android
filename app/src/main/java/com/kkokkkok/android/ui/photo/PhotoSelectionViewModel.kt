@@ -18,7 +18,6 @@ import kotlinx.coroutines.launch
 
 data class PhotoLocationState(
     val location: String = "꼭꼭로 24, 2층 카페",
-    val category: String = "자주 가는 곳",
     val error: Boolean = false,
     val requiresManualLocation: Boolean = false,
 )
@@ -127,10 +126,6 @@ class PhotoSelectionViewModel(
         location.update {
             it.copy(location = value.take(100), error = value.isBlank())
         }
-    }
-
-    fun selectLocationCategory(category: String) {
-        location.update { it.copy(category = category, error = false) }
     }
 
     fun startAnalysis(): Boolean {

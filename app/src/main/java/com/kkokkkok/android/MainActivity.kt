@@ -471,7 +471,6 @@ internal fun KkokKkokApp(
                 picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
             },
             onLocation = protection::updateLocation,
-            onLocationCategory = protection::selectLocationCategory,
             onContinue = {
                 when (edit.step) {
                     ProtectionStep.LOCATION -> protection.continueToTargets()
@@ -481,7 +480,6 @@ internal fun KkokKkokApp(
             },
             onToggleMode = protection::toggleMode,
             onToggleTarget = protection::toggleTarget,
-            onStrength = protection::updateStrength,
             onRequest = protection::updateRequest,
             onSuggestion = protection::useSuggestion,
             onCreate = protection::createPreview,
@@ -516,7 +514,6 @@ internal fun KkokKkokApp(
                 multiPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
             },
             onLocation = selection::updateLocation,
-            onCategory = selection::selectLocationCategory,
             onStart = {
                 selection.startAnalysis()
             },

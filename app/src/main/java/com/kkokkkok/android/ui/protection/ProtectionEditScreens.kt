@@ -24,6 +24,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,11 +55,9 @@ internal fun ProtectionEditFlow(
     onBack: () -> Unit,
     onChangePhoto: () -> Unit,
     onLocation: (String) -> Unit,
-    onLocationCategory: (String) -> Unit,
     onContinue: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleTarget: (String) -> Unit,
-    onStrength: (Float) -> Unit,
     onRequest: (String) -> Unit,
     onSuggestion: (String) -> Unit,
     onCreate: () -> Unit,
@@ -67,8 +67,8 @@ internal fun ProtectionEditFlow(
     onFinish: (() -> Unit)? = null,
 ) {
     when (state.step) {
-        ProtectionStep.LOCATION -> LocationScreen(state, onBack, onChangePhoto, onLocation, onLocationCategory, onContinue)
-        ProtectionStep.TARGETS -> TargetScreen(state, onBack, onToggleMode, onToggleTarget, onStrength, onContinue, photoLabel)
+        ProtectionStep.LOCATION -> LocationScreen(state, onBack, onChangePhoto, onLocation, onContinue)
+        ProtectionStep.TARGETS -> TargetScreen(state, onBack, onToggleMode, onToggleTarget, onContinue, photoLabel)
         ProtectionStep.REQUEST -> RequestScreen(state, onBack, onRequest, onSuggestion, onCreate, photoLabel)
         ProtectionStep.RESULT -> ProtectionResultScreen(state, onBack, onReedit = onBack, photoLabel = photoLabel,
             nextPhotoLabel = nextPhotoLabel, onNextPhoto = onNextPhoto, onFinish = onFinish)
@@ -107,7 +107,7 @@ private fun EditFrame(
 }
 
 @Composable
-private fun LocationScreen(state: ProtectionEditState, onBack: () -> Unit, onChangePhoto: () -> Unit, onLocation: (String) -> Unit, onLocationCategory: (String) -> Unit, onContinue: () -> Unit) {
+private fun LocationScreen(state: ProtectionEditState, onBack: () -> Unit, onChangePhoto: () -> Unit, onLocation: (String) -> Unit, onContinue: () -> Unit) {
     val photo = state.photo?.let { rememberPhotoImage(it, 0) }
     EditFrame(step = "2 / 4", onBack = onBack, footerLabel = "분석하고 수정하기", footerEnabled = state.location.isNotBlank(), onFooter = onContinue) {
         Row(Modifier.fillMaxWidth().background(KkokColors.White, RoundedCornerShape(22.dp)).padding(12.dp),
@@ -142,11 +142,6 @@ private fun LocationScreen(state: ProtectionEditState, onBack: () -> Unit, onCha
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 KkokText("꼭꼭로 24 · 2층", style = KkokTypography.TitleMedium)
                 KkokText("이 위치는 이 화면에서만 사용해요", style = KkokTypography.LabelMedium, color = KkokColors.Gray500)
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("집 주변", "학교", "직장", "자주 가는 곳").forEach { label ->
-                LocationCategoryChip(label, state.locationCategory == label, Modifier.weight(1f)) { onLocationCategory(label) }
             }
         }
         Row(Modifier.fillMaxWidth().background(KkokColors.Point.copy(alpha = .4f), RoundedCornerShape(18.dp)).padding(12.dp),
@@ -212,7 +207,6 @@ private fun TargetScreen(
     onBack: () -> Unit,
     onToggleMode: () -> Unit,
     onToggleTarget: (String) -> Unit,
-    onStrength: (Float) -> Unit,
     onContinue: () -> Unit,
     photoLabel: String? = null,
 ) {
@@ -233,10 +227,11 @@ private fun TargetScreen(
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(
                     role = Role.Checkbox, onClick = { onToggleTarget(clue.id) }).padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    KkokText(if (selected) "✓" else "○", Modifier.size(26.dp).background(if (selected) KkokColors.Primary else KkokColors.Gray100, CircleShape),
-                        KkokTypography.TitleMedium, if (selected) KkokColors.White else KkokColors.Gray500)
-                    KkokText("${index + 1}", Modifier.background(color, CircleShape).padding(horizontal = 7.dp, vertical = 3.dp),
-                        KkokTypography.LabelMedium, if (color == KkokColors.Point) KkokColors.Ink else KkokColors.White)
+                    TargetCheck(selected)
+                    Box(Modifier.size(24.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                        KkokText("${index + 1}", style = KkokTypography.LabelMedium.copy(textAlign = TextAlign.Center),
+                            color = if (color == KkokColors.Point) KkokColors.Ink else KkokColors.White)
+                    }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         KkokText(clue.title, style = KkokTypography.TitleMedium)
                         KkokText(clue.description.ifBlank { "검사 결과의 표시 영역을 수정해요." },
@@ -257,15 +252,26 @@ private fun TargetScreen(
                 style = KkokTypography.BodySmall, color = KkokColors.Gray600,
             )
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            KkokText("수정 강도", Modifier.weight(1f), KkokTypography.TitleMedium)
-            KkokText("자연스럽게", style = KkokTypography.LabelLarge, color = KkokColors.Primary)
-        }
-        StrengthSlider(state.strength, onStrength)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            KkokText("살짝", style = KkokTypography.LabelMedium, color = KkokColors.Gray400)
-            KkokText("자연스럽게", style = KkokTypography.LabelMedium, color = KkokColors.Gray400)
-            KkokText("확실하게", style = KkokTypography.LabelMedium, color = KkokColors.Gray400)
+    }
+}
+
+/** Selection circle drawn as a vector so the check sits in the middle regardless of the font's glyph metrics. */
+@Composable
+private fun TargetCheck(selected: Boolean) {
+    Canvas(Modifier.size(26.dp)) {
+        val center = Offset(size.width / 2, size.height / 2)
+        if (selected) {
+            drawCircle(KkokColors.Primary, size.minDimension / 2, center)
+            val check = Path().apply {
+                moveTo(size.width * .29f, size.height * .52f)
+                lineTo(size.width * .44f, size.height * .66f)
+                lineTo(size.width * .72f, size.height * .37f)
+            }
+            drawPath(check, KkokColors.White, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        } else {
+            val ring = 1.5.dp.toPx()
+            drawCircle(KkokColors.Gray100, size.minDimension / 2, center)
+            drawCircle(KkokColors.Gray400, size.minDimension / 2 - ring / 2, center, style = Stroke(ring))
         }
     }
 }
@@ -327,22 +333,6 @@ private fun RequestScreen(
             }
         }
         state.errorMessage?.let { KkokText(it, color = KkokColors.High) }
-    }
-}
-
-@Composable
-private fun StrengthSlider(value: Float, onValue: (Float) -> Unit) {
-    Canvas(Modifier.fillMaxWidth().height(36.dp)
-        .pointerInput(Unit) { detectTapGestures { onValue((it.x / size.width).coerceIn(0f, 1f)) } }
-        .pointerInput(Unit) {
-            detectDragGestures { change, _ -> onValue((change.position.x / size.width).coerceIn(0f, 1f)) }
-        }) {
-        val centerY = size.height / 2
-        val stroke = 8.dp.toPx()
-        drawLine(KkokColors.Gray100, Offset(0f, centerY), Offset(size.width, centerY), stroke, StrokeCap.Round)
-        drawLine(KkokColors.Primary, Offset(0f, centerY), Offset(size.width * value, centerY), stroke, StrokeCap.Round)
-        drawCircle(KkokColors.Primary, 12.dp.toPx(), Offset(size.width * value, centerY))
-        drawCircle(KkokColors.White, 9.dp.toPx(), Offset(size.width * value, centerY))
     }
 }
 
@@ -552,16 +542,6 @@ private fun Suggestion(text: String, onClick: () -> Unit) {
 private fun SummaryChip(text: String) {
     KkokText(text, Modifier.background(KkokColors.White, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
         KkokTypography.LabelMedium, KkokColors.Ink)
-}
-
-@Composable
-private fun LocationCategoryChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    KkokText(label, modifier.clip(CircleShape)
-        .background(if (selected) KkokColors.Primary else KkokColors.White)
-        .border(1.dp, if (selected) KkokColors.Primary else KkokColors.Gray200, CircleShape)
-        .clickable(role = Role.RadioButton, onClick = onClick)
-        .padding(horizontal = 7.dp, vertical = 8.dp), KkokTypography.LabelMedium,
-        if (selected) KkokColors.White else KkokColors.Gray600)
 }
 
 @Composable

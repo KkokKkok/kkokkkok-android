@@ -44,7 +44,6 @@ internal fun PhotoLocationScreen(
     onBack: () -> Unit,
     onChangePhoto: () -> Unit,
     onLocation: (String) -> Unit,
-    onCategory: (String) -> Unit,
     onStart: () -> Unit,
     batchPhotoIndex: Int? = null,
     batchPhotoCount: Int = 0,
@@ -123,21 +122,6 @@ internal fun PhotoLocationScreen(
             )
             if (state.error) KkokText("위치를 입력해야 검사를 시작할 수 있어요", Modifier.padding(start = 4.dp),
                 KkokTypography.LabelMedium, KkokColors.High)
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                KkokText("이 장소는", style = KkokTypography.LabelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("집 주변", "학교", "직장", "자주 가는 곳").forEach { category ->
-                        val selected = state.category == category
-                        KkokText(category, Modifier.weight(1f).clip(CircleShape)
-                            .background(if (selected) KkokColors.Secondary else KkokColors.White)
-                            .border(1.dp, if (selected) KkokColors.Primary else KkokColors.Gray200, CircleShape)
-                            .clickable(role = Role.Button) { onCategory(category) }
-                            .padding(horizontal = 4.dp, vertical = 9.dp),
-                            KkokTypography.LabelSmall, if (selected) KkokColors.Primary else KkokColors.Gray600)
-                    }
-                }
-            }
 
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(KkokColors.White)
                 .padding(14.dp), verticalAlignment = Alignment.CenterVertically,

@@ -55,6 +55,7 @@ private sealed interface SearchState {
 /**
  * Address search + Kakao map. The text field holds the address label; searching shows results, choosing one or
  * panning the map reports a WGS84 point and its address through [onPicked]. Location is only what the user chose.
+ * With `showMap = false` only the search and its results are shown.
  */
 @Composable
 fun LocationPicker(
@@ -69,6 +70,8 @@ fun LocationPicker(
     isError: Boolean = false,
     mapHeight: Dp = 180.dp,
     fieldTag: String = "location-search-field",
+    /** Without the map, a location can only come from a search result. */
+    showMap: Boolean = true,
 ) {
     var search by remember { mutableStateOf<SearchState>(SearchState.Idle) }
     var reverseJob by remember { mutableStateOf<Job?>(null) }
@@ -150,7 +153,7 @@ fun LocationPicker(
             }
         }
 
-        KkokMap(
+        if (showMap) KkokMap(
             center = point,
             radiusMeters = radiusMeters,
             interactive = true,
@@ -168,7 +171,12 @@ fun LocationPicker(
             },
         )
         KkokText(
-            if (point == null) "주소를 검색하거나 지도를 움직여 위치를 정해 주세요." else "지도를 움직이면 가운데 핀 위치로 바뀌어요.",
+            when {
+                !showMap && point == null -> "주소를 검색한 뒤 결과에서 골라 주세요."
+                !showMap -> "고른 주소의 위치로 분석해요."
+                point == null -> "주소를 검색하거나 지도를 움직여 위치를 정해 주세요."
+                else -> "지도를 움직이면 가운데 핀 위치로 바뀌어요."
+            },
             style = KkokTypography.LabelSmall, color = KkokColors.Gray500,
         )
     }

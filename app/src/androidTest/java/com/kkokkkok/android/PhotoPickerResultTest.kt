@@ -121,8 +121,7 @@ class PhotoPickerResultTest {
         // Kakao map SDK is not initialized in this test; the picker shows its fallback and search hint.
         compose.onNodeWithText("주소를 검색하거나 지도를 움직여 위치를 정해 주세요.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithTag("photo-location-submit").assertIsNotEnabled()
-        compose.onNodeWithText("학교").performScrollTo().performClick()
-        compose.runOnIdle { assertEquals("학교", model.locationState.value.category) }
+        compose.onAllNodesWithText("이 장소는").assertCountEquals(0)
         compose.onNodeWithTag("photo-location-field").performTextInput("서울 테스트 위치")
         compose.onNodeWithTag("photo-location-submit").assertIsEnabled()
     }

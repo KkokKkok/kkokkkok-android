@@ -76,7 +76,7 @@ class AppLaunchTest {
         compose.onNodeWithText("SNS 누적 검사").assertIsEnabled().assertHasClickAction().performClick()
         compose.onNodeWithText("누적 검사").assertIsDisplayed()
         compose.onNodeWithText("서비스에 저장된 사진").assertIsDisplayed()
-        compose.onNodeWithText("실제 저장 사진과 완료된 분석 기록을 사용해요. SNS 계정 연결은 제외했어요.").assertIsDisplayed()
+        compose.onNodeWithText("실제 저장 사진과 완료된 분석 기록을 사용해요.").assertIsDisplayed()
         compose.onAllNodesWithText("인스타그램 계정 연결").assertCountEquals(0)
     }
 
@@ -101,7 +101,7 @@ class AppLaunchTest {
             override suspend fun getPlaceOptions() = listOf(SnsPlaceOption("place-1", "집 주변", "반경 300m", "등록한 장소", SnsPlaceKind.HOME))
             override suspend fun getPostPreviews(placeId: String) = emptyList<SnsPostPreview>()
             override suspend fun getLinkedAssetIds(placeId: String) = emptySet<String>()
-            override suspend fun getExposureResult(placeId: String, selectedPostIds: Set<String>, manualLocations: Map<String, Pair<String, String>>) =
+            override suspend fun getExposureResult(placeId: String, selectedPostIds: Set<String>, manualCaptures: Map<String, com.kkokkkok.android.snscheck.ManualCapture>) =
                 SnsExposureResult(null, "미산정", selectedPostIds.size, emptyList(), emptyList(), false,
                     "cumulative-score-v1-provisional", "not_assessed", "테스트 결과")
         }
@@ -115,8 +115,8 @@ class AppLaunchTest {
     }
 
     @Test
-    fun cumulativeFlowRequestsMissingPhotoLocationThenShowsResult() {
-        val submittedLocation = AtomicReference<Pair<String, String>?>(null)
+    fun cumulativeFlowRequestsMissingPhotoAddressAndDateThenShowsResult() {
+        val submitted = AtomicReference<com.kkokkkok.android.snscheck.ManualCapture?>(null)
         val photosLoaded = AtomicReference(false)
         val repository = object : SnsCumulativeRepository {
             override suspend fun getPlaceOptions() = listOf(SnsPlaceOption("place-1", "집 주변", "반경 300m", "등록한 장소", SnsPlaceKind.HOME))
@@ -128,9 +128,9 @@ class AppLaunchTest {
             override suspend fun getExposureResult(
                 placeId: String,
                 selectedPostIds: Set<String>,
-                manualLocations: Map<String, Pair<String, String>>,
+                manualCaptures: Map<String, com.kkokkkok.android.snscheck.ManualCapture>,
             ): SnsExposureResult {
-                submittedLocation.set(manualLocations["asset-1"])
+                submitted.set(manualCaptures["asset-1"])
                 return SnsExposureResult(
                     62, "주의", selectedPostIds.size,
                     listOf(SnsExposureCue("group-1", "아파트 외벽", 1, "1일 방문")),
@@ -139,18 +139,40 @@ class AppLaunchTest {
                 )
             }
         }
+        // Synthetic search results only; no backend or Kakao API is called.
+        val geocoding = object : com.kkokkkok.android.location.GeocodingRepository {
+            override suspend fun search(query: String) = listOf(com.kkokkkok.android.location.PlaceSearchResult(
+                "합성 공원", "서울 합성구 꼭꼭로 1", com.kkokkkok.android.location.GeoPoint(37.5665, 126.9780), isAddress = false))
+            override suspend fun reverse(point: com.kkokkkok.android.location.GeoPoint) = "서울 합성구 꼭꼭로 1"
+        }
+        val messages = mutableListOf<String>()
+        val viewModel = SnsCumulativeViewModel(repository)
         compose.activity.setContent {
-            SnsCumulativeFlow(remember { SnsCumulativeViewModel(repository) }, onClose = {}, onAddPlace = {}, onMessage = {})
+            SnsCumulativeFlow(viewModel, onClose = {}, onAddPlace = {}, onMessage = { messages += it }, geocoding = geocoding)
         }
         compose.onNodeWithText("시작하기").performClick()
         compose.waitUntil(5_000) { photosLoaded.get() }
         compose.onNodeWithText("다음 · 게시물 올리기").performClick()
         compose.onNodeWithContentDescription("선택하지 않은 게시물").performClick()
-        compose.onNodeWithTag("cumulative-latitude-asset-1").performTextInput("37.5665")
-        compose.onNodeWithTag("cumulative-longitude-asset-1").performTextInput("126.9780")
+        compose.onNodeWithText("테스트 사진: 촬영 위치와 날짜가 없어 직접 입력해 주세요.").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("위도").assertCountEquals(0)
         compose.onNodeWithText("1개 누적 분석하기").performClick()
-        compose.waitUntil(5_000) { submittedLocation.get() != null }
-        assertEquals("37.5665" to "126.9780", submittedLocation.get())
+        compose.runOnIdle { assertEquals("테스트 사진: 촬영 주소를 검색해 골라 주세요.", messages.last()) }
+
+        compose.onNodeWithTag("cumulative-address-asset-1").performScrollTo().performTextInput("꼭꼭로")
+        compose.onNodeWithTag("cumulative-address-asset-1-search").performClick()
+        compose.onNodeWithText("합성 공원").performScrollTo().performClick()
+        compose.onNodeWithText("1개 누적 분석하기").performClick()
+        compose.runOnIdle { assertEquals("테스트 사진: 촬영 날짜를 선택해 주세요.", messages.last()) }
+
+        // The platform date picker is a separate window; set the picked date the way its callback does.
+        compose.onNodeWithTag("cumulative-date-asset-1").performScrollTo().assertHasClickAction()
+        compose.runOnIdle { viewModel.updateManualDate("asset-1", java.time.LocalDate.of(2026, 10, 5)) }
+        compose.onNodeWithText("2026년 10월 5일").assertIsDisplayed()
+        compose.onNodeWithText("1개 누적 분석하기").performClick()
+        compose.waitUntil(5_000) { submitted.get() != null }
+        assertEquals(com.kkokkkok.android.location.GeoPoint(37.5665, 126.9780), submitted.get()?.point)
+        assertEquals(java.time.LocalDate.of(2026, 10, 5), submitted.get()?.date)
         compose.onNodeWithText("누적 노출 결과").assertIsDisplayed()
         compose.onNodeWithText("cumulative-score-v1-provisional", substring = true).performScrollTo().assertIsDisplayed()
     }

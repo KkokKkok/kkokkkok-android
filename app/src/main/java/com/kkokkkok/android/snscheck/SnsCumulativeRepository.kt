@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.annotation.DrawableRes
 import com.kkokkkok.android.analysis.ClueRisk
+import com.kkokkkok.android.location.GeoPoint
 import com.kkokkkok.android.network.InstallationIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,6 +16,7 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.LocalDate
 
 data class SnsPlaceOption(
     val id: String,
@@ -39,6 +41,23 @@ data class SnsPostPreview(
     val locationStatus: String = "unavailable",
     val createdAt: String = "",
     val capturedAt: String = "",
+) {
+    /** No EXIF GPS and no location entered yet: the user has to pick the capture address. */
+    val needsManualLocation get() = locationStatus != "available" && locationStatus != "manual"
+    /** Capture day the server knows (EXIF or entered before); null when unknown. */
+    val capturedDate: LocalDate? get() = capturedAt.takeIf { it.length >= 10 }
+        ?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+    /** No known capture date: the user has to pick one. */
+    val needsManualDate get() = capturedDate == null
+}
+
+/** What the user entered for a saved photo missing its EXIF location and/or date. */
+data class ManualCapture(
+    /** Address text in the search field; only shown, never sent. */
+    val address: String = "",
+    /** Set when the user picks a search result; typing again clears it. */
+    val point: GeoPoint? = null,
+    val date: LocalDate? = null,
 )
 
 data class SnsExposureCue(val id: String, val title: String, val postCount: Int, val detail: String = "")
@@ -85,7 +104,7 @@ interface SnsCumulativeRepository {
     suspend fun getExposureResult(
         placeId: String,
         selectedPostIds: Set<String>,
-        manualLocations: Map<String, Pair<String, String>>,
+        manualCaptures: Map<String, ManualCapture>,
     ): SnsExposureResult
 }
 
@@ -177,19 +196,27 @@ class BackendSnsCumulativeRepository(
     override suspend fun getExposureResult(
         placeId: String,
         selectedPostIds: Set<String>,
-        manualLocations: Map<String, Pair<String, String>>,
+        manualCaptures: Map<String, ManualCapture>,
     ): SnsExposureResult = withContext(Dispatchers.IO) {
         if (selectedPostIds.isEmpty()) throw IOException("사진을 한 장 이상 선택해 주세요.")
         val allPhotos = getPostPreviews(placeId)
         val selected = allPhotos.filter { it.id in selectedPostIds }
-        val missing = selected.filter { it.locationStatus != "available" && it.locationStatus != "manual" }
-        for (photo in missing) {
-            val pair = manualLocations[photo.id] ?: throw IOException("${photo.title}: 촬영 위도와 경도를 입력해 주세요.")
-            val latitude = pair.first.toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
-            val longitude = pair.second.toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
-            if (latitude == null || longitude == null) throw IOException("${photo.title}: 위도·경도를 확인해 주세요.")
-            requestJson("/api/assets/${photo.id}/capture-location", "PUT",
-                JSONObject().put("latitude", latitude).put("longitude", longitude).put("source", "manual"), installationScoped = false)
+        for (photo in selected) {
+            val manual = manualCaptures[photo.id]
+            if (photo.needsManualLocation) {
+                // Only the point of the address the user picked is sent; the address text stays on the device.
+                val point = manual?.point ?: throw IOException("${photo.title}: 촬영 주소를 검색해 골라 주세요.")
+                requestJson("/api/assets/${photo.id}/capture-location", "PUT",
+                    JSONObject().put("latitude", point.latitude).put("longitude", point.longitude).put("source", "manual"),
+                    installationScoped = false)
+            }
+            // The date field is prefilled with the known date; it is sent only when missing or changed.
+            val date = manual?.date
+            if (photo.needsManualDate && date == null) throw IOException("${photo.title}: 촬영 날짜를 선택해 주세요.")
+            if (date != null && date != photo.capturedDate) {
+                requestJson("/api/assets/${photo.id}/captured-date", "PUT",
+                    JSONObject().put("capturedDate", date.toString()), installationScoped = false)
+            }
         }
         selectedPostIds.forEach { id ->
             requestJson("/api/places/$placeId/assets", "POST", JSONObject().put("assetId", id), installationScoped = true)

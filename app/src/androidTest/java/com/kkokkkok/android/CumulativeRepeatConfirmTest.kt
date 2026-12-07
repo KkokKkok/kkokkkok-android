@@ -32,7 +32,7 @@ class CumulativeRepeatConfirmTest {
             override suspend fun getLinkedAssetIds(placeId: String) = posts.map { it.id }.toSet()
             override suspend fun unlinkAssets(placeId: String, assetIds: Collection<String>) { unlinked += assetIds }
             override suspend fun getExposureResult(placeId: String, selectedPostIds: Set<String>,
-                manualLocations: Map<String, Pair<String, String>>): SnsExposureResult {
+                manualCaptures: Map<String, com.kkokkkok.android.snscheck.ManualCapture>): SnsExposureResult {
                 runs += selectedPostIds
                 val groups = listOf(group("g1", "합성 간판", listOf("a", "b")), group("g2", "합성 산책로", listOf("c", "d")))
                     .filter { it.assetIds.all(selectedPostIds::contains) }
@@ -63,7 +63,7 @@ class CumulativeRepeatConfirmTest {
             override suspend fun getLinkedAssetIds(placeId: String) = posts.map { it.id }.toSet()
             override suspend fun unlinkAssets(placeId: String, assetIds: Collection<String>) = error("nothing to unlink")
             override suspend fun getExposureResult(placeId: String, selectedPostIds: Set<String>,
-                manualLocations: Map<String, Pair<String, String>>): SnsExposureResult {
+                manualCaptures: Map<String, com.kkokkkok.android.snscheck.ManualCapture>): SnsExposureResult {
                 runCount++
                 return SnsExposureResult(70, "높음", 4, emptyList(), posts, false, "synthetic", "calculated", "합성 결과",
                     listOf(group("g1", "합성 간판", listOf("a", "b"))))

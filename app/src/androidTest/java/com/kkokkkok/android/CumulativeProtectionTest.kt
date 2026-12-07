@@ -96,7 +96,7 @@ class CumulativeProtectionTest {
         override suspend fun getPlaceOptions()=listOf(SnsPlaceOption("place","합성 장소","반경300m","합성",SnsPlaceKind.HOME))
         override suspend fun getPostPreviews(placeId:String)=posts
         override suspend fun getLinkedAssetIds(placeId:String)=setOf("a","b")
-        override suspend fun getExposureResult(placeId:String,selectedPostIds:Set<String>,manualLocations:Map<String,Pair<String,String>>)=result
+        override suspend fun getExposureResult(placeId:String,selectedPostIds:Set<String>,manualCaptures:Map<String,com.kkokkkok.android.snscheck.ManualCapture>)=result
         override suspend fun getProtectionSources(posts:List<SnsPostPreview>):List<ProtectionSource> {
             gate?.await()
             if(fail) throw java.io.IOException("synthetic failure")

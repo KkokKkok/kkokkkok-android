@@ -29,10 +29,8 @@ data class ProtectionEditState(
     /** Caution/high cues the analysis found but could not place on the photo: listed in results, not editable. */
     val unlocatedClueCount: Int = 0,
     val location: String = "꼭꼭로 24, 2층 카페",
-    val locationCategory: String = "자주 가는 곳",
     val mode: EditMode = EditMode.MANUAL,
     val selectedTargets: Set<String> = emptySet(),
-    val strength: Float = .5f,
     val request: String = "",
     val isCreating: Boolean = false,
     val error: Boolean = false,
@@ -44,6 +42,9 @@ data class ProtectionEditState(
 )
 
 /** One in-memory editing session tied to the completed backend inspection. */
+/** The user no longer picks an edit strength; the server's "자연스럽게" default is always sent. */
+private const val DEFAULT_EDIT_STRENGTH = 50
+
 class ProtectionEditViewModel(
     private val repository: ProtectionEditRepository = MockProtectionEditRepository(),
 ) : ViewModel() {
@@ -74,16 +75,7 @@ class ProtectionEditViewModel(
     fun leave() { createJob?.cancel(); verificationJob?.cancel(); mutableState.value = ProtectionEditState() }
 
     fun updateLocation(value: String) {
-        mutableState.value = mutableState.value.copy(location = value.take(60), locationCategory = "")
-    }
-
-    fun selectLocationCategory(value: String) {
-        val exampleAddress = when (value) {
-            "학교" -> "꼭꼭대학교 정문 (예시)"
-            "직장" -> "꼭꼭빌딩 3층 (예시)"
-            else -> "꼭꼭로 24, 2층 카페 (예시)"
-        }
-        mutableState.value = mutableState.value.copy(location = exampleAddress, locationCategory = value)
+        mutableState.value = mutableState.value.copy(location = value.take(60))
     }
 
     fun continueToTargets() {
@@ -105,9 +97,6 @@ class ProtectionEditViewModel(
         mutableState.value = current.copy(selectedTargets = selected, idempotencyKey = null, error = false, errorMessage = null)
     }
 
-    fun updateStrength(value: Float) {
-        mutableState.value = mutableState.value.copy(strength = value.coerceIn(0f, 1f), idempotencyKey = null)
-    }
 
     fun continueToRequest() {
         mutableState.value = mutableState.value.copy(step = ProtectionStep.REQUEST, error = false)
@@ -141,7 +130,7 @@ class ProtectionEditViewModel(
                     inspectionId = inspectionId,
                     cueIds = selectedClues.map { it.id },
                     preservePrompt = current.request,
-                    editStrength = (current.strength * 100).toInt(),
+                    editStrength = DEFAULT_EDIT_STRENGTH,
                     idempotencyKey = requestKey,
                     sourcePhoto = photo,
                 )

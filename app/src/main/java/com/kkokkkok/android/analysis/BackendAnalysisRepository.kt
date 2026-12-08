@@ -328,20 +328,29 @@ internal fun parseAnalysisResult(response: JSONObject): AnalysisResult {
             val kind = type.toClueKind()
             val region = factor.toNormalizedRegion()
             val suppliedTitle = factor.optText("title").trim()
+            // The analysis server's card wording (`display`): what the clue is as a noun phrase, and one line of
+            // reason. A clue without it is shown as before: the rule's title and the clue's sentences.
+            val wording = factor.optJSONObject("display")
+            val wordedTitle = wording?.optText("title")?.trim().orEmpty()
+            val wordedReason = wording?.optText("reason")?.trim().orEmpty()
             val risk = listOf("humanRisk", "modelRisk", "risk", "level")
                 .asSequence()
                 .mapNotNull { key -> (factor.opt(key) as? String)?.toClueRiskOrNull() }
                 .firstOrNull()
-            val description = buildList {
-                factor.optText("description").takeIf(String::isNotBlank)?.let(::add)
-                factor.optText("detail").takeIf(String::isNotBlank)?.let { add("영역: $it") }
-                factor.optText("modelReason").takeIf(String::isNotBlank)?.let { add("판단 근거: $it") }
-            }.joinToString("\n")
+            val description = wordedReason.ifBlank {
+                buildList {
+                    factor.optText("description").takeIf(String::isNotBlank)?.let(::add)
+                    factor.optText("detail").takeIf(String::isNotBlank)?.let { add("영역: $it") }
+                    factor.optText("modelReason").takeIf(String::isNotBlank)?.let { add("판단 근거: $it") }
+                }.joinToString("\n")
+            }
             add(
                 AnalysisClue(
                     id = id,
-                    title = suppliedTitle.takeIf { it.isNotBlank() && !it.equals(type, ignoreCase = true) }
-                        ?: kind.defaultDisplayTitle(),
+                    title = wordedTitle.ifBlank {
+                        suppliedTitle.takeIf { it.isNotBlank() && !it.equals(type, ignoreCase = true) }
+                            ?: kind.defaultDisplayTitle()
+                    },
                     description = description,
                     kind = kind,
                     risk = risk,

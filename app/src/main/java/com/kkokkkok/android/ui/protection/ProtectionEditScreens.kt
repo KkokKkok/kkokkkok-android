@@ -56,7 +56,6 @@ internal fun ProtectionEditFlow(
     onChangePhoto: () -> Unit,
     onLocation: (String) -> Unit,
     onContinue: () -> Unit,
-    onToggleMode: () -> Unit,
     onToggleTarget: (String) -> Unit,
     onRequest: (String) -> Unit,
     onSuggestion: (String) -> Unit,
@@ -68,7 +67,7 @@ internal fun ProtectionEditFlow(
 ) {
     when (state.step) {
         ProtectionStep.LOCATION -> LocationScreen(state, onBack, onChangePhoto, onLocation, onContinue)
-        ProtectionStep.TARGETS -> TargetScreen(state, onBack, onToggleMode, onToggleTarget, onContinue, photoLabel)
+        ProtectionStep.TARGETS -> TargetScreen(state, onBack, onToggleTarget, onContinue, photoLabel)
         ProtectionStep.REQUEST -> RequestScreen(state, onBack, onRequest, onSuggestion, onCreate, photoLabel)
         ProtectionStep.RESULT -> ProtectionResultScreen(state, onBack, onReedit = onBack, photoLabel = photoLabel,
             nextPhotoLabel = nextPhotoLabel, onNextPhoto = onNextPhoto, onFinish = onFinish)
@@ -205,7 +204,6 @@ private fun LockIcon(color: Color = KkokColors.Ink) {
 private fun TargetScreen(
     state: ProtectionEditState,
     onBack: () -> Unit,
-    onToggleMode: () -> Unit,
     onToggleTarget: (String) -> Unit,
     onContinue: () -> Unit,
     photoLabel: String? = null,
@@ -215,10 +213,6 @@ private fun TargetScreen(
         footerEnabled = state.selectedTargets.isNotEmpty(), onFooter = onContinue) {
         photoLabel?.let { KkokText(it, style = KkokTypography.LabelLarge, color = KkokColors.Primary) }
         CluePhotoPreview(photo, state.availableClues, state.selectedTargets)
-        Row(Modifier.fillMaxWidth().background(KkokColors.Gray100, CircleShape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            SegmentedChoice("자동 수정", state.mode == EditMode.AUTOMATIC, Modifier.weight(1f), onToggleMode)
-            SegmentedChoice("직접 고르기", state.mode == EditMode.MANUAL, Modifier.weight(1f), onToggleMode)
-        }
         Column(Modifier.fillMaxWidth().background(KkokColors.White, RoundedCornerShape(24.dp)).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             state.availableClues.forEachIndexed { index, clue ->
@@ -520,14 +514,6 @@ internal fun CluePhotoPreview(
         } else {
             Box(Modifier.fillMaxSize().background(KkokColors.Gray100))
         }
-    }
-}
-
-@Composable
-private fun SegmentedChoice(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(modifier.clip(CircleShape).background(if (selected) KkokColors.White else Color.Transparent)
-        .clickable(role = Role.RadioButton, onClick = onClick).padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-        KkokText(text, style = KkokTypography.TitleMedium, color = if (selected) KkokColors.Ink else KkokColors.Gray500)
     }
 }
 

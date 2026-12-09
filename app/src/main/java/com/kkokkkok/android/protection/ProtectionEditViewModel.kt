@@ -19,7 +19,6 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 enum class ProtectionStep { LOCATION, TARGETS, REQUEST, RESULT }
-enum class EditMode { AUTOMATIC, MANUAL }
 
 data class ProtectionEditState(
     val step: ProtectionStep = ProtectionStep.LOCATION,
@@ -29,7 +28,6 @@ data class ProtectionEditState(
     /** Caution/high cues the analysis found but could not place on the photo: listed in results, not editable. */
     val unlocatedClueCount: Int = 0,
     val location: String = "꼭꼭로 24, 2층 카페",
-    val mode: EditMode = EditMode.MANUAL,
     val selectedTargets: Set<String> = emptySet(),
     val request: String = "",
     val isCreating: Boolean = false,
@@ -80,15 +78,6 @@ class ProtectionEditViewModel(
 
     fun continueToTargets() {
         mutableState.value = mutableState.value.copy(step = ProtectionStep.TARGETS, error = false)
-    }
-
-    fun toggleMode() {
-        val current = mutableState.value
-        val mode = if (current.mode == EditMode.MANUAL) EditMode.AUTOMATIC else EditMode.MANUAL
-        mutableState.value = current.copy(
-            mode = mode,
-            selectedTargets = if (mode == EditMode.AUTOMATIC) automaticTargets(current.availableClues) else current.selectedTargets,
-        )
     }
 
     fun toggleTarget(targetId: String) {

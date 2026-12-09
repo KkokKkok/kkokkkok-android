@@ -478,7 +478,6 @@ internal fun KkokKkokApp(
                     else -> Unit
                 }
             },
-            onToggleMode = protection::toggleMode,
             onToggleTarget = protection::toggleTarget,
             onRequest = protection::updateRequest,
             onSuggestion = protection::useSuggestion,

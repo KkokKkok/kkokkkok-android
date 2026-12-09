@@ -91,7 +91,7 @@ fun SnsCumulativeFlow(
     BackHandler {
         when (state.step) {
             SnsCumulativeStep.GROUP -> viewModel.setStep(SnsCumulativeStep.RESULT)
-            SnsCumulativeStep.RESULT, SnsCumulativeStep.CONFIRM -> viewModel.setStep(SnsCumulativeStep.POSTS)
+            SnsCumulativeStep.RESULT -> viewModel.setStep(SnsCumulativeStep.POSTS)
             SnsCumulativeStep.POSTS -> viewModel.setStep(SnsCumulativeStep.PLACE)
             SnsCumulativeStep.PLACE -> viewModel.setStep(SnsCumulativeStep.INTRO)
             SnsCumulativeStep.INTRO -> {
@@ -144,19 +144,6 @@ fun SnsCumulativeFlow(
                 onProtect = { ids -> viewModel.prepareProtection(assetIds = ids, onReady = onProtect) },
                 preparingProtection = state.preparingProtection,
                 protectionMessage = state.protectionMessage,
-            )
-        }
-        SnsCumulativeStep.CONFIRM -> {
-            val result = state.result
-            if (result == null) LaunchedEffect(Unit) { viewModel.setStep(SnsCumulativeStep.POSTS) }
-            else RepeatConfirmScreen(
-                result = result,
-                place = state.places.firstOrNull { it.id == state.selectedPlaceId },
-                rejected = state.rejectedGroupIds,
-                excluding = state.excludingGroup,
-                onBack = { viewModel.setStep(SnsCumulativeStep.POSTS) },
-                onAnswer = viewModel::answerGroup,
-                onConfirm = { viewModel.confirmGroups(onFailed = onMessage) },
             )
         }
         SnsCumulativeStep.GROUP -> {

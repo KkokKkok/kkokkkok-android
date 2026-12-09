@@ -56,11 +56,6 @@ class CumulativeGroupsTest {
         assertEquals(3, repeatedPostCount(parseCumulativeResult(response, posts)))
     }
 
-    @Test fun asksOnlyAboutGroupsWithCuesInTwoOrMorePhotos() {
-        // "near" has three cue photos; "edge" has one photo and "far" only one cue photo.
-        assertEquals(listOf("near"), groupsToConfirm(parseCumulativeResult(response, posts)).map { it.group.id })
-    }
-
     /** The response with one group's fields and top-level fields added, as the server adds them. */
     private fun extended(groupId: String = "near", groupFields: String = "", fields: String = "") = JSONObject(response.toString()).apply {
         val groups = getJSONArray("groups")

@@ -26,6 +26,8 @@ data class SnsPlaceOption(
     val kind: SnsPlaceKind,
     val radiusMeters: Int = 300,
     val address: String = "",
+    /** The place's own point; the server gives it in login mode only. */
+    val center: GeoPoint? = null,
 )
 
 enum class SnsPlaceKind { HOME, SCHOOL, OTHER }
@@ -76,9 +78,44 @@ data class CumulativeGroupSummary(
     val cueTitles: List<GroupCue> = emptyList(),
     /** Photos in the group that show at least one cue. */
     val cueAssetIds: Set<String> = emptySet(),
+    /** Where the group is; the server gives it in login mode only. */
+    val map: GroupMap? = null,
+    /** How far from its centre the run let the group's photos be. */
+    val radiusMeters: Int = 100,
 )
 
 data class GroupCue(val title: String, val photoCount: Int)
+
+/** A group's centre, its distance to the place and where its photos were taken. */
+data class GroupMap(val center: GeoPoint, val distanceMeters: Int, val photos: List<GeoPoint>)
+
+/** "꼭 보호 편집이 필요한 사진": the few photos whose editing lowers the score most. */
+data class ProtectionPriority(val scoreBefore: Int, val scoreAfter: Int, val photos: List<PriorityPhoto>)
+
+data class PriorityPhoto(
+    val assetId: String,
+    val groupId: String,
+    /** This photo's part of the drop when all the photos are edited, in whole points. */
+    val scoreReduction: Int,
+    /** The same before rounding: near 100 a photo's part can be under a point. */
+    val scoreReductionExact: Double,
+    val topCueTitle: String,
+    val cueCount: Int,
+    val risk: ClueRisk?,
+)
+
+/** One step of the score service's edit order: what to erase and what it changes, as a sentence. */
+data class EditSuggestion(val text: String, val warning: String = "")
+
+/** A group that edits made photo by photo leave narrowed, because photos read together still give it away. */
+data class CrossWarning(
+    val groupId: String,
+    val unitAfterEdits: String,
+    val unitReadTogether: String,
+    val combinations: List<CrossCombination>,
+)
+
+data class CrossCombination(val label: String, val assetIds: List<String>)
 
 data class SnsExposureResult(
     val sampleScore: Int?,
@@ -92,6 +129,12 @@ data class SnsExposureResult(
     val notice: String,
     val groups: List<CumulativeGroupSummary> = emptyList(),
     val excluded: List<String> = emptyList(),
+    val priority: ProtectionPriority? = null,
+    /** Why the score is what it is, as sentences (score service only). */
+    val reasons: List<String> = emptyList(),
+    /** The edit order the score service suggests (score service only). */
+    val edits: List<EditSuggestion> = emptyList(),
+    val crossWarnings: List<CrossWarning> = emptyList(),
 )
 
 interface SnsCumulativeRepository {
@@ -136,6 +179,7 @@ class BackendSnsCumulativeRepository(
                 },
                 radiusMeters = radius,
                 address = if (place.isNull("address")) "" else place.optString("address"),
+                center = place.geoPoint(),
             )
         }
     }
@@ -301,9 +345,13 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
             distanceBand = group.optString("placeDistanceBand"),
             evidence = evidence.map { it.optString("title") }.distinct(),
             assetIds = group.optJSONArray("assetIds").stringItems(),
-            risk = evidence.maxOfOrNull { it.optDouble("specificity", 0.0) }?.toClueRisk(),
+            // The run's own level when it gives one; older runs only have the cue strengths.
+            risk = if (group.has("riskLevel")) group.optString("riskLevel").toClueRisk()
+                else evidence.maxOfOrNull { it.optDouble("specificity", 0.0) }?.toClueRisk(),
             cueTitles = cueTitles,
             cueAssetIds = evidence.map { it.optString("assetId") }.filter(String::isNotBlank).toSet(),
+            map = group.optJSONObject("map")?.toGroupMap(),
+            radiusMeters = group.optInt("locationGroupRadiusMeters", 100),
         )
     }
     val excludedRows = response.optJSONArray("excluded").objects()
@@ -315,6 +363,7 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
     val cues = groups.filter { it.evidence.isNotEmpty() && it.independentPhotoCount >= 2 }.map {
         SnsExposureCue(it.id, it.name, it.independentPhotoCount, "${it.visitDays}일 방문 · ${it.evidence.joinToString(" · ")}")
     }
+    val posts = selected.filterNot { it.id in excludedIds }
     return SnsExposureResult(
         sampleScore = if (response.isNull("score")) null else response.optInt("score"),
         sampleRiskLabel = when (response.optString("riskLevel")) {
@@ -325,14 +374,64 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
         },
         selectedPostCount = selected.size,
         cues = cues,
-        posts = selected.filterNot { it.id in excludedIds },
+        posts = posts,
         isMock = response.optBoolean("mock", false),
         algorithmVersion = response.optString("algorithmVersion"),
         scoreStatus = response.optString("scoreStatus"),
         notice = response.optString("scoreNotice"),
         groups = groups,
         excluded = excluded,
+        priority = response.optJSONObject("protectionPriority")?.toPriority(posts.mapTo(mutableSetOf()) { it.id }),
+        reasons = response.optJSONArray("reasons").stringItems().filter(String::isNotBlank),
+        edits = response.optJSONArray("edits").objects().map { EditSuggestion(it.optString("text"), it.optString("warning")) }
+            .filter { it.text.isNotBlank() },
+        crossWarnings = response.optJSONArray("crossWarnings").objects().map { warning ->
+            CrossWarning(
+                groupId = warning.optString("groupId"),
+                unitAfterEdits = warning.optString("unitAfterEdits"),
+                unitReadTogether = warning.optString("unitReadTogether"),
+                combinations = warning.optJSONArray("combinations").objects().map {
+                    CrossCombination(it.optString("label"), it.optJSONArray("assetIds").stringItems())
+                },
+            )
+        }.filter { warning -> groups.any { it.id == warning.groupId } },
     )
+}
+
+/** Null when no photo was chosen, or when a chosen photo is no longer among [shown]: the scores then describe other photos. */
+private fun JSONObject.toPriority(shown: Set<String>): ProtectionPriority? {
+    if (isNull("scoreBefore") || isNull("scoreAfter")) return null
+    val photos = optJSONArray("photos").objects().map { photo ->
+        PriorityPhoto(
+            assetId = photo.optString("assetId"),
+            groupId = photo.optString("groupId"),
+            scoreReduction = photo.optInt("scoreReduction"),
+            scoreReductionExact = photo.optDouble("scoreReductionExact", photo.optInt("scoreReduction").toDouble()),
+            topCueTitle = if (photo.isNull("topCueTitle")) "" else photo.optString("topCueTitle"),
+            cueCount = photo.optInt("cueCount"),
+            risk = photo.optString("riskLevel").toClueRisk(),
+        )
+    }
+    if (photos.isEmpty() || photos.any { it.assetId !in shown }) return null
+    return ProtectionPriority(optInt("scoreBefore"), optInt("scoreAfter"), photos)
+}
+
+private fun JSONObject.toGroupMap(): GroupMap? {
+    val center = optJSONObject("center")?.geoPoint() ?: return null
+    return GroupMap(center, optInt("distanceMeters"), optJSONArray("photos").objects().mapNotNull { it.geoPoint() })
+}
+
+private fun JSONObject.geoPoint(): GeoPoint? {
+    if (isNull("latitude") || isNull("longitude")) return null
+    return runCatching { GeoPoint(getDouble("latitude"), getDouble("longitude")) }.getOrNull()
+}
+
+/** A level as the run names it; "not_assessed" and anything unknown are no level. */
+private fun String.toClueRisk(): ClueRisk? = when (this) {
+    "high" -> ClueRisk.HIGH
+    "caution" -> ClueRisk.CAUTION
+    "low" -> ClueRisk.LOW
+    else -> null
 }
 
 /** The cumulative run's cue strengths (1.0 지점, 0.6 주의, 0.2 낮음) as the single-photo levels. */

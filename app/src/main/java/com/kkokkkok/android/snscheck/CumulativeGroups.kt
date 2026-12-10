@@ -48,6 +48,20 @@ const val SAME_SPOT_NOTE = "모델이 일치한다고 판단했어요."
 const val SAME_SPOT_RISK = "같은 배경이 여러 사진에 반복되면, 사진을 이어 보는 것만으로 자주 가는 곳이 드러날 수 있어요."
 const val SAME_SPOT_PARTIAL_NOTE = "일부만 확인했어요. 다시 실행하면 더해져요."
 
+/** The map-combination card's wording (mine, 2026-12-11; the user asked for the combinations to be shown). */
+fun mapCombinationTitle(count: Int): String = "함께 보면 좁혀지는 조합 ${count}개"
+
+const val MAP_COMBINATION_NOTE = "사진에 보이는 것들이 함께 있는 곳을 지도에서 세어 봤어요."
+
+/** "서울에서 이런 곳은 53곳이에요." / "서울 가나구 다라동에서 이런 곳은 최대 2곳이에요." */
+fun mapCombinationLine(combination: MapCombination): String =
+    (if (combination.area.isBlank()) "" else "${combination.area}에서 ") +
+        "이런 곳은 ${if (combination.upperBound) "최대 " else ""}${combination.count}곳이에요."
+
+/** "치킨집 274곳 → 카페 57곳 → 편의점 53곳"; null when there was nothing to narrow step by step. */
+fun mapCombinationSteps(combination: MapCombination): String? =
+    combination.steps.takeIf { it.size >= 2 }?.joinToString(" → ") { "${it.label} ${it.count}곳" }
+
 /** Photos showing a cue in groups where two or more photos show one (Figma "게시물 10개 중 8개"). */
 fun repeatedPostCount(result: SnsExposureResult): Int =
     result.groups.filter { it.cueAssetIds.size >= 2 }.flatMap { it.cueAssetIds }.distinct().size

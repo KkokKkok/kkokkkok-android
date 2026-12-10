@@ -193,4 +193,22 @@ class CumulativeGroupsTest {
         // Breaks are left at the spaces between words; "글자" stays with its letters.
         assertEquals(listOf("랜드마크", "·", "'잠실,", "광나루", "한강공원'\u00A0글자"), drawn.replace("\u2060", "").split(' '))
     }
+
+    @Test fun combinationsCountedOnTheMapComeWithTheirGroup() {
+        val json = JSONObject(response.toString())
+        json.getJSONArray("groups").getJSONObject(1).put("crossCombinations", org.json.JSONArray("""[
+            {"members":["카페 간판","치킨집 간판","편의점 간판"],"assetIds":["a","b"],"mapCheck":{"count":53,"area":"서울","upperBound":false,
+              "steps":[{"label":"치킨집","count":274,"skipped":false},{"label":"카페","count":57,"skipped":false},{"label":"편의점","count":53,"skipped":false}]}},
+            {"members":["가게 글자","학교 모습"],"assetIds":["c"],"mapCheck":{"count":2,"area":"서울 가나구 다라동","upperBound":true,
+              "steps":[{"label":"가게","count":null,"skipped":true},{"label":"학교","count":2,"skipped":false}]}},
+            {"members":["세지 못한 조합"],"assetIds":["a"]}]"""))
+        val found = parseCumulativeResult(json, posts).groups.first { it.id == "near" }.mapCombinations
+        assertEquals(2, found.size)
+        assertEquals("서울에서 이런 곳은 53곳이에요.", mapCombinationLine(found[0]))
+        assertEquals("치킨집 274곳 → 카페 57곳 → 편의점 53곳", mapCombinationSteps(found[0]))
+        assertEquals("서울 가나구 다라동에서 이런 곳은 최대 2곳이에요.", mapCombinationLine(found[1]))
+        assertNull(mapCombinationSteps(found[1]))
+        assertEquals("함께 보면 좁혀지는 조합 2개", mapCombinationTitle(found.size))
+        assertEquals(emptyList<MapCombination>(), parseCumulativeResult(response, posts).groups.first { it.id == "near" }.mapCombinations)
+    }
 }

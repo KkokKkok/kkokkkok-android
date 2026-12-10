@@ -84,7 +84,24 @@ data class CumulativeGroupSummary(
     val radiusMeters: Int = 100,
     /** Photos of the group the run found to show the same background (the run's same-spot check), one list per set. */
     val sameSpotSets: List<List<String>> = emptyList(),
+    /** Combinations across the group's photos that the run counted on the map. */
+    val mapCombinations: List<MapCombination> = emptyList(),
 )
+
+/**
+ * A combination of things the photos show, counted on the map: [count] spots in [area] hold all of them
+ * ([upperBound]: at most that many). [steps] is what was left after each thing was added, in the order counted.
+ */
+data class MapCombination(
+    val members: List<String>,
+    val assetIds: List<String>,
+    val count: Int,
+    val area: String,
+    val upperBound: Boolean,
+    val steps: List<MapStep> = emptyList(),
+)
+
+data class MapStep(val label: String, val count: Int)
 
 data class GroupCue(val title: String, val photoCount: Int)
 
@@ -390,6 +407,21 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
             map = group.optJSONObject("map")?.toGroupMap(),
             radiusMeters = group.optInt("locationGroupRadiusMeters", 100),
             sameSpotSets = group.optJSONArray("sameSpotSets").arrays().map { it.stringItems() },
+            // Only a combination the map gave a count for; one the run could not count says nothing here.
+            mapCombinations = group.optJSONArray("crossCombinations").objects().mapNotNull { item ->
+                val check = item.optJSONObject("mapCheck")?.takeIf { !it.isNull("count") } ?: return@mapNotNull null
+                val members = item.optJSONArray("members").stringItems().filter(String::isNotBlank)
+                if (members.isEmpty()) return@mapNotNull null
+                MapCombination(
+                    members = members,
+                    assetIds = item.optJSONArray("assetIds").stringItems(),
+                    count = check.optInt("count"),
+                    area = check.optString("area").takeIf { it.isNotBlank() && !check.isNull("area") } ?: "",
+                    upperBound = check.optBoolean("upperBound", false),
+                    steps = check.optJSONArray("steps").objects().filter { !it.optBoolean("skipped") && !it.isNull("count") }
+                        .map { MapStep(it.optString("label"), it.optInt("count")) },
+                )
+            },
         )
     }
     val excludedRows = response.optJSONArray("excluded").objects()

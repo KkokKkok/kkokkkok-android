@@ -44,6 +44,7 @@ import com.kkokkkok.android.snscheck.SAME_SPOT_NOTE
 import com.kkokkkok.android.snscheck.SAME_SPOT_PARTIAL_NOTE
 import com.kkokkkok.android.snscheck.SAME_SPOT_RISK
 import com.kkokkkok.android.snscheck.sameSpotTitle
+import com.kkokkkok.android.snscheck.wholeCueNames
 import com.kkokkkok.android.snscheck.PriorityPhoto
 import com.kkokkkok.android.snscheck.ProtectionPriority
 import com.kkokkkok.android.snscheck.SnsExposureResult
@@ -254,7 +255,7 @@ private fun GroupCard(group: GroupView, posts: List<SnsPostPreview>, place: SnsP
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             GroupBadge(group, 28.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                KkokText(group.title, style = KkokTypography.TitleMedium.copy(lineBreak = LineBreak.Heading))
+                KkokText(wholeCueNames(group.title), style = KkokTypography.TitleMedium.copy(lineBreak = LineBreak.Simple))
                 KkokText(groupMeta(group, place), style = KkokTypography.BodySmall, color = KkokColors.Gray500)
             }
             group.group.risk?.let { RiskBadge(it) }

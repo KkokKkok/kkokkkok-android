@@ -28,6 +28,14 @@ fun bandLabel(band: String): String? = when (band) {
 fun groupTitle(group: CumulativeGroupSummary): String =
     group.cueTitles.take(2).joinToString(" · ") { it.title }.ifBlank { "위치 단서 없는 묶음" }
 
+/**
+ * The title as it is drawn: the first line is filled as far as it goes, and a line breaks only between
+ * words, never inside one ("'합정 Hapjeong' 글자" is not cut into "글" and "자"). Each word's letters are held
+ * together with word joiners; the "글자" after read letters stays with them.
+ */
+fun wholeCueNames(title: String): String =
+    title.replace("' 글자", "'\u00A0글자").split(' ').joinToString(" ") { word -> word.toList().joinToString("\u2060") }
+
 /** Cues seen in two or more photos of the group; when none repeat, every cue. */
 fun sharedCues(group: CumulativeGroupSummary): List<String> =
     group.cueTitles.filter { it.photoCount >= 2 }.ifEmpty { group.cueTitles }.map { it.title }

@@ -45,6 +45,7 @@ import com.kkokkkok.android.snscheck.groupViews
 import com.kkokkkok.android.snscheck.groupZone
 import com.kkokkkok.android.snscheck.sharedCues
 import com.kkokkkok.android.snscheck.shortName
+import com.kkokkkok.android.snscheck.wholeCueNames
 import com.kkokkkok.android.ui.design.FigmaIcon
 import com.kkokkkok.android.ui.design.KkokColors
 import com.kkokkkok.android.ui.design.KkokText
@@ -114,7 +115,7 @@ internal fun GroupDetailScreen(
             .padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 GroupBadge(group, 32.dp)
-                KkokText(group.title, Modifier.weight(1f), KkokTypography.TitleLarge)
+                KkokText(wholeCueNames(group.title), Modifier.weight(1f), KkokTypography.TitleLarge.copy(lineBreak = LineBreak.Simple))
                 group.group.risk?.let { RiskBadge(it) }
             }
             detailMeta(group, place)?.let { meta ->

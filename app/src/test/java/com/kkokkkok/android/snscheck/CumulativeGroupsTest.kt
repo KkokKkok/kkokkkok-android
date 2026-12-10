@@ -42,7 +42,7 @@ class CumulativeGroupsTest {
             listOf(row("a", "Commercial Signage", "편의점 간판"), row("b", "Commercial Signage", "편의점 간판"), row("c", "Commercial Signage", "가게 간판"))))
         // Writing keeps its letters, and a cue without any wording keeps its title.
         assertEquals("'ROOT HAUS' 글자", cueName("'ROOT HAUS' 글자", listOf(row("a", "'ROOT HAUS' 글자", "루트하우스 간판"))))
-        assertEquals("Bridge Structures", cueName("Bridge Structures", listOf(row("a", "Bridge Structures", null))))
+        assertEquals("다리", cueName("Bridge Structures", listOf(row("a", "Bridge Structures", null))))
     }
 
     @Test fun groupWithoutEvidenceHasNoRisk() {
@@ -172,5 +172,25 @@ class CumulativeGroupsTest {
         // A run without the check, or one that found nothing: no summary, no sets.
         assertNull(parseCumulativeResult(response, posts).sameSpot)
         assertNull(parseCumulativeResult(JSONObject(response.toString()).put("sameSpot", JSONObject("""{"status":"done","sets":[]}""")), posts).sameSpot)
+    }
+
+    @Test fun cuesWithoutWordingAreNamedByAShortNoun() {
+        assertEquals("먼 랜드마크", shortCueName("멀리 작게 보이는 랜드마크 하나"))
+        assertEquals("개인 상호 간판", shortCueName("비체인 상호 전체가 읽힘 (흔하지 않은 이름)"))
+        assertEquals("추정 위치", shortCueName("다른 단서를 종합한 추정 위치 요약"))
+        assertEquals("교통 표지", shortCueName("Traffic Signage"))
+        assertEquals("기타 단서", shortCueName("Something Unheard"))
+        // A rule-less Korean wording keeps its words, without the parentheses.
+        assertEquals("조명 켜진 돔 건물", shortCueName("조명 켜진 돔 건물 (야간)"))
+        // Long letters are cut; short ones stay.
+        assertEquals("'자전거길 인증센터 여의' 글자", shortCueName("'자전거길 인증센터 여의도 1.0km 전방' 글자").replace("…", ""))
+        assertEquals("'ROOT HAUS' 글자", shortCueName("'ROOT HAUS' 글자"))
+    }
+
+    @Test fun titleBreaksOnlyBetweenWords() {
+        val drawn = wholeCueNames("랜드마크 · '잠실, 광나루 한강공원' 글자")
+        assertEquals("랜드마크 · '잠실, 광나루 한강공원' 글자", drawn.replace("\u2060", "").replace('\u00A0', ' '))
+        // Breaks are left at the spaces between words; "글자" stays with its letters.
+        assertEquals(listOf("랜드마크", "·", "'잠실,", "광나루", "한강공원'\u00A0글자"), drawn.replace("\u2060", "").split(' '))
     }
 }

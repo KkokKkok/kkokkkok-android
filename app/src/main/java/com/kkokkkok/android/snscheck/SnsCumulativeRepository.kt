@@ -357,9 +357,9 @@ class BackendSnsCumulativeRepository(
  * detector's English ("Commercial Signage"). Without any wording the title is kept.
  */
 internal fun cueName(title: String, rows: List<JSONObject>): String {
-    if (WRITING_TITLE.matches(title)) return title
+    if (WRITING_TITLE.matches(title)) return shortCueName(title)
     return rows.mapNotNull { row -> row.optJSONObject("display")?.optString("title")?.trim()?.takeIf(String::isNotBlank) }
-        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: title
+        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: shortCueName(title)
 }
 
 private val WRITING_TITLE = Regex("^'.+' 글자$")

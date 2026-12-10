@@ -20,10 +20,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,11 +30,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -72,7 +66,8 @@ import com.kkokkkok.android.ui.design.KkokTypography
 /**
  * Figma 3-5 누적 노출 결과. The map needs the positions a run gives in login mode only, and "꼭 보호 편집이 필요한
  * 사진" the photos a run chose; each is left out when the run has none. The score service's sentences
- * (이유 · 함께 보면 남는 위험 · 지울 단서 순서) are not in Figma and follow the groups as plain cards.
+ * (이유 · 함께 보면 남는 위험) are not in Figma and follow the groups as plain cards. The removal order and the
+ * score-basis notice are not shown.
  */
 @Composable
 internal fun CumulativeResultScreen(
@@ -114,7 +109,6 @@ internal fun CumulativeResultScreen(
             }
             groups.forEach { group -> GroupCard(group, result.posts, place, onClick = onOpenGroup?.let { open -> { open(group.group.id) } }) }
         }
-        RepeatAlert()
         if (result.reasons.isNotEmpty()) ResultCard {
             KkokText("이 점수가 나온 이유", Modifier.semantics { heading() }, KkokTypography.TitleMedium)
             result.reasons.forEach { KkokText("• $it", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600) }
@@ -123,33 +117,12 @@ internal fun CumulativeResultScreen(
             KkokText("한 장씩 고쳐도 남는 위험", Modifier.semantics { heading() }, KkokTypography.TitleMedium)
             result.crossWarnings.forEach { warning -> CrossWarningBody(warning, groups.firstOrNull { it.group.id == warning.groupId }?.label, result.posts) }
         }
-        if (result.edits.isNotEmpty()) ResultCard {
-            // The first steps lower the score most; the rest open on request.
-            var all by remember(result) { mutableStateOf(false) }
-            KkokText("지우면 효과가 큰 단서 순서", Modifier.semantics { heading() }, KkokTypography.TitleMedium)
-            (if (all) result.edits else result.edits.take(EDIT_STEPS_SHOWN)).forEachIndexed { index, edit ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    KkokText("${index + 1}. ${edit.text}", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Ink)
-                    if (edit.warning.isNotBlank()) KkokText(edit.warning, style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
-                }
-            }
-            if (result.edits.size > EDIT_STEPS_SHOWN) KkokText(if (all) "접기" else "전체 ${result.edits.size}단계 보기",
-                Modifier.clip(CircleShape).clickable(role = Role.Button) { all = !all }.padding(vertical = 6.dp),
-                KkokTypography.LabelLarge, KkokColors.Primary)
-        }
-        ResultCard(background = KkokColors.Point) {
-            KkokText(result.notice, style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Heading), color = KkokColors.Ink)
-            KkokText("기준: ${result.algorithmVersion.ifBlank { "미표기" }} · 위험도 ${result.sampleRiskLabel}",
-                style = KkokTypography.LabelSmall, color = KkokColors.Gray600)
-        }
         if (result.excluded.isNotEmpty()) ResultCard {
             KkokText("이번 결과에서 제외된 사진 ${result.excluded.size}장", style = KkokTypography.TitleMedium)
             result.excluded.forEach { KkokText("• $it", style = KkokTypography.BodySmall, color = KkokColors.Gray600) }
         }
     }
 }
-
-private const val EDIT_STEPS_SHOWN = 3
 
 /** G-badge color: the group's riskiest cue. */
 internal fun groupColor(group: GroupView): Color = group.group.risk?.color() ?: KkokColors.Gray400
@@ -303,29 +276,6 @@ internal fun groupMeta(group: GroupView, place: SnsPlaceOption?): String = listO
     distanceFromPlace(group.group, place),
     groupZone(group.group, place)?.label,
 ).joinToString(" · ")
-
-@Composable
-private fun RepeatAlert() {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(KkokColors.White).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.size(36.dp).background(KkokColors.Point, CircleShape), contentAlignment = Alignment.Center) {
-            FigmaIcon(R.drawable.figma_sns_result_bell)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            KkokText("반복 노출 미리 알림", style = KkokTypography.TitleMedium)
-            KkokText("새 사진이 이 장소와 비슷하면 검사할 때 알려드려요 · 준비 중", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
-        }
-        Box(Modifier.size(width = 44.dp, height = 26.dp).clip(CircleShape).background(KkokColors.Gray200)
-            .semantics {
-                role = Role.Switch
-                disabled()
-                contentDescription = "반복 노출 미리 알림"
-                stateDescription = "꺼짐 · 준비 중"
-            }) {
-            Box(Modifier.align(Alignment.CenterStart).padding(2.dp).size(22.dp).background(KkokColors.White, CircleShape))
-        }
-    }
-}
 
 @Composable
 internal fun GroupBadge(group: GroupView, size: Dp) {

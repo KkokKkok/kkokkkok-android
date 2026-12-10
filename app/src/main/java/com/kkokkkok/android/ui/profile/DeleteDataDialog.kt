@@ -129,7 +129,8 @@ internal fun LogoutDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 
 /** Two-button confirmation in the same modal style (e.g. "이 장소 아님"). */
 @Composable
-internal fun ConfirmDialog(title: String, body: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConfirmDialog(title: String, body: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit,
+                           error: String? = null, working: Boolean = false) {
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -152,9 +153,13 @@ internal fun ConfirmDialog(title: String, body: String, confirm: String, onDismi
                 KkokText(title, Modifier.fillMaxWidth(), KkokTypography.TitleLarge.copy(textAlign = TextAlign.Center))
                 KkokText(body, Modifier.fillMaxWidth(),
                     KkokTypography.BodyMedium.copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Paragraph), KkokColors.Gray600)
+                error?.let {
+                    KkokText(it, Modifier.fillMaxWidth(), KkokTypography.BodySmall.copy(textAlign = TextAlign.Center), KkokColors.High)
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DialogButton("취소", Modifier.weight(1f), destructive = false, onClick = onDismiss)
-                    DialogButton(confirm, Modifier.weight(1f).testTag("confirm-dialog-confirm"), destructive = true, onClick = onConfirm)
+                    DialogButton("취소", Modifier.weight(1f), destructive = false, enabled = !working, onClick = onDismiss)
+                    DialogButton(if (working) "삭제 중…" else confirm, Modifier.weight(1f).testTag("confirm-dialog-confirm"),
+                        destructive = true, enabled = !working, onClick = onConfirm)
                 }
             }
         }

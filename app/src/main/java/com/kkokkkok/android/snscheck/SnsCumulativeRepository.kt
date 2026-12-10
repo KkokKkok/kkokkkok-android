@@ -333,8 +333,13 @@ class BackendSnsCumulativeRepository(
 internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostPreview>): SnsExposureResult {
     val groups = response.optJSONArray("groups").objects().mapIndexed { index, group ->
         val evidence = group.optJSONArray("evidence").objects()
-        val cueTitles = evidence.groupBy { it.optString("title") }.filterKeys(String::isNotBlank)
-            .map { (title, rows) -> GroupCue(title, rows.map { it.optString("assetId") }.distinct().size) }
+        // A cue is told apart by its title (the same in every photo that shows it) and shown by the card
+        // wording of its single-photo inspection when the run carries one: that of the strongest row, as
+        // rows come strongest first. Runs stored before the wording was added show the title, as before.
+        val byTitle = evidence.groupBy { it.optString("title") }.filterKeys(String::isNotBlank)
+        val shown = byTitle.mapValues { (title, rows) -> rows.firstNotNullOfOrNull { it.cardWordingTitle() } ?: title }
+        val cueTitles = byTitle
+            .map { (title, rows) -> GroupCue(shown.getValue(title), rows.map { it.optString("assetId") }.distinct().size) }
             .sortedByDescending { it.photoCount }
         CumulativeGroupSummary(
             id = group.optString("groupId", "group-$index"),
@@ -343,7 +348,7 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
             independentPhotoCount = group.optInt("independentPhotoCount"),
             visitDays = group.optInt("visitDays"),
             distanceBand = group.optString("placeDistanceBand"),
-            evidence = evidence.map { it.optString("title") }.distinct(),
+            evidence = evidence.map { it.optString("title") }.distinct().map { shown[it] ?: it },
             assetIds = group.optJSONArray("assetIds").stringItems(),
             // The run's own level when it gives one; older runs only have the cue strengths.
             risk = if (group.has("riskLevel")) group.optString("riskLevel").toClueRisk()
@@ -398,6 +403,16 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
     )
 }
 
+/**
+ * The noun phrase the single-photo result shows for a cue (`display.title`), or null when there is none.
+ * [asDisplay]: this object is the `display` itself, not the row that holds it.
+ */
+private fun JSONObject.cardWordingTitle(asDisplay: Boolean = false): String? {
+    val display = if (asDisplay) this else optJSONObject("display") ?: return null
+    if (display.isNull("title")) return null
+    return display.optString("title").trim().takeIf(String::isNotBlank)
+}
+
 /** Null when no photo was chosen, or when a chosen photo is no longer among [shown]: the scores then describe other photos. */
 private fun JSONObject.toPriority(shown: Set<String>): ProtectionPriority? {
     if (isNull("scoreBefore") || isNull("scoreAfter")) return null
@@ -407,7 +422,8 @@ private fun JSONObject.toPriority(shown: Set<String>): ProtectionPriority? {
             groupId = photo.optString("groupId"),
             scoreReduction = photo.optInt("scoreReduction"),
             scoreReductionExact = photo.optDouble("scoreReductionExact", photo.optInt("scoreReduction").toDouble()),
-            topCueTitle = if (photo.isNull("topCueTitle")) "" else photo.optString("topCueTitle"),
+            topCueTitle = photo.optJSONObject("topCueDisplay")?.cardWordingTitle(asDisplay = true)
+                ?: if (photo.isNull("topCueTitle")) "" else photo.optString("topCueTitle"),
             cueCount = photo.optInt("cueCount"),
             risk = photo.optString("riskLevel").toClueRisk(),
         )

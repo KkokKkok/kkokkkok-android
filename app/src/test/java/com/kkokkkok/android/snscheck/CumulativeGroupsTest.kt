@@ -35,6 +35,33 @@ class CumulativeGroupsTest {
         assertEquals(setOf("a", "b", "c"), groups.getValue("near").cueAssetIds)
     }
 
+    /** The response with a card wording (`display`) put on the first "near" evidence row: photo a's "동 번호 101". */
+    private fun worded(display: JSONObject) = JSONObject(response.toString()).apply {
+        val groups = getJSONArray("groups")
+        val near = (0 until groups.length()).map(groups::getJSONObject).first { it.getString("groupId") == "near" }
+        near.getJSONArray("evidence").getJSONObject(0).put("display", display)
+    }
+
+    @Test fun cuesAreShownByTheCardWordingAndStillCountedByTitle() {
+        // "동 번호 101" is read in photos a and b; only a's inspection worded it. "아파트 외벽" has no wording.
+        val wording = "아파트 외벽 동 번호 \"101\""
+        val views = groupViews(parseCumulativeResult(worded(JSONObject().put("title", wording).put("reason", "동 번호 판독")), posts))
+        val near = views.first { it.group.id == "near" }
+        assertEquals(listOf(GroupCue(wording, 2), GroupCue("아파트 외벽", 1), GroupCue("단지 입구", 1)), near.group.cueTitles)
+        assertEquals("$wording · 아파트 외벽", near.title)
+        assertEquals(listOf(wording), sharedCues(near.group))
+        assertEquals(listOf(wording, "아파트 외벽", "단지 입구"), near.group.evidence)
+        // A wording without a title falls back to the title.
+        for (empty in listOf(JSONObject().put("title", JSONObject.NULL), JSONObject().put("title", " "), JSONObject()))
+            assertEquals(GroupCue("동 번호 101", 2), parseCumulativeResult(worded(empty), posts).groups.first { it.id == "near" }.cueTitles.first())
+    }
+
+    @Test fun priorityPhotoIsNamedByItsCardWordingWhenTheRunHasOne() {
+        val wordedPick = JSONObject(pick("a", 32, 31.6)).put("topCueDisplay", JSONObject().put("title", "아파트 외벽 동 번호 \"101\"")).toString()
+        val result = parseCumulativeResult(extended(fields = priority(78, 31, wordedPick, pick("b", 15, 15.4))), posts)
+        assertEquals(listOf("아파트 외벽 동 번호 \"101\"", "동 번호 101"), result.priority!!.photos.map { it.topCueTitle })
+    }
+
     @Test fun groupWithoutEvidenceHasNoRisk() {
         val bare = JSONObject(response.toString().replace(Regex("\"evidence\":\\[[^\\]]*\\]"), "\"evidence\":[]"))
         assertNull(parseCumulativeResult(bare, posts).groups.first().risk)

@@ -45,6 +45,10 @@ import com.kkokkkok.android.snscheck.SAME_SPOT_PARTIAL_NOTE
 import com.kkokkkok.android.snscheck.SAME_SPOT_RISK
 import com.kkokkkok.android.snscheck.sameSpotTitle
 import com.kkokkkok.android.snscheck.wholeCueNames
+import com.kkokkkok.android.snscheck.MAP_COMBINATION_NOTE
+import com.kkokkkok.android.snscheck.mapCombinationLine
+import com.kkokkkok.android.snscheck.mapCombinationSteps
+import com.kkokkkok.android.snscheck.mapCombinationTitle
 import com.kkokkkok.android.snscheck.PriorityPhoto
 import com.kkokkkok.android.snscheck.ProtectionPriority
 import com.kkokkkok.android.snscheck.SnsExposureResult
@@ -125,6 +129,20 @@ internal fun CumulativeResultScreen(
                 KkokText(SAME_SPOT_NOTE + if (spot.setCount > 1) " 모음 ${spot.setCount}개예요." else "",
                     style = KkokTypography.LabelSmall, color = KkokColors.Gray600)
                 if (spot.partial) KkokText(SAME_SPOT_PARTIAL_NOTE, style = KkokTypography.LabelSmall, color = KkokColors.Gray400)
+            }
+        }
+        val combinations = groups.flatMap { it.group.mapCombinations }
+        if (combinations.isNotEmpty()) ResultCard {
+            KkokText(mapCombinationTitle(combinations.size), Modifier.semantics { heading() }, KkokTypography.TitleMedium)
+            KkokText(MAP_COMBINATION_NOTE, style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
+            combinations.forEach { combination ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    KkokText(combination.members.joinToString(" + "), style = KkokTypography.LabelLarge.copy(lineBreak = LineBreak.Simple), color = KkokColors.Ink)
+                    val photos = combination.assetIds.mapNotNull { id -> result.posts.firstOrNull { it.id == id } }
+                    if (photos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { photos.take(5).forEach { PostThumb(it, 52.dp, 14.dp) } }
+                    mapCombinationSteps(combination)?.let { KkokText(it, style = KkokTypography.LabelSmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600) }
+                    KkokText(mapCombinationLine(combination), style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Ink)
+                }
             }
         }
         if (result.crossWarnings.isNotEmpty()) CrossWarningCard(

@@ -150,7 +150,7 @@ internal fun GroupDetailScreen(
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(KkokColors.Point.copy(alpha = .35f)).padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FigmaIcon(R.drawable.figma_layers)
-                if (warning != null) Box(Modifier.weight(1f)) { CrossWarningBody(warning, group.label, result.posts) }
+                if (warning != null) Box(Modifier.weight(1f)) { CrossWarningBody(warning, groupLabel = null, result.posts) }
                 else KkokText("이 사진들은 한 장씩은 괜찮아도, 함께 보면 ${place.shortName()} 위치를 좁힐 수 있어요",
                     Modifier.weight(1f), KkokTypography.BodySmall.copy(lineBreak = LineBreak.Heading))
             }

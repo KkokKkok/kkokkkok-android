@@ -76,22 +76,6 @@ fun prioritySummary(priority: ProtectionPriority): String {
 fun reductionLabel(photo: PriorityPhoto): String =
     if (photo.scoreReduction > 0) "수정 시 -${photo.scoreReduction}점" else "수정 시 -1점 미만"
 
-/**
- * "G1 그룹은 사진을 한 장씩 고치면 몇 곳까지 넓어지지만, 아래 사진을 함께 보면 다시 지점 하나로 좁혀져요."
- * The server's own sentence names photos by number, which the app does not show; the photos are shown instead.
- */
-fun crossWarningText(warning: CrossWarning, groupLabel: String?): String =
-    "${groupLabel?.let { "$it 그룹은" } ?: "이 그룹은"} 사진을 한 장씩 고치면 ${warning.unitAfterEdits}까지 넓어지지만, " +
-        "아래 사진을 함께 보면 다시 ${warning.unitReadTogether}${directionParticle(warning.unitReadTogether)} 좁혀져요."
-
-/** "로" after a vowel or ㄹ, "으로" after any other final consonant; "(으)로" when the word does not end in Hangul. */
-internal fun directionParticle(word: String): String {
-    val last = word.lastOrNull() ?: return "(으)로"
-    if (last !in '가'..'힣') return "(으)로"
-    val final = (last - '가') % 28
-    return if (final == 0 || final == 8) "로" else "으로"
-}
-
 /** What to call the place in "집에서 500m 이내". */
 fun SnsPlaceOption?.shortName(): String = when (this?.kind) {
     SnsPlaceKind.HOME -> "집"

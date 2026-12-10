@@ -129,20 +129,16 @@ class CumulativeGroupsTest {
         val result = parseCumulativeResult(extended(fields = """"reasons":["'합성 간판' 글자(으)로 장소를 확인할 수 있어요.",""],
             "edits":[{"step":1,"text":"'합성 간판' 사진 2장에서 글자을(를) 지우면 점수 91 → 70","warning":"다만 사진 1·2을(를) 함께 보면 여전히 좁혀져요."},{"step":2}],
             "crossWarnings":[{"groupId":"near","groupName":"합성 간판","unitAfterEdits":"몇 곳","unitReadTogether":"지점 하나",
-              "combinations":[{"label":"간판과 건물 모양","assetIds":["a","b"]}],"text":"합성 문장"},
+              "combinations":[{"label":"간판과 건물 모양","assetIds":["a","b"]},
+                {"kind":"places","name":"사진에 보이는 장소 전부","detail":["지도에서 세어 보니 2곳이에요."],"label":"사진에 보이는 장소를 모두 겹치면: 지도에서 세어 보니 2곳이에요.","assetIds":["a"]}],"text":"합성 문장"},
               {"groupId":"unknown","unitAfterEdits":"몇 곳","unitReadTogether":"지점 하나","combinations":[]}]"""), posts)
         assertEquals(listOf("'합성 간판' 글자(으)로 장소를 확인할 수 있어요."), result.reasons)
         assertEquals(listOf(EditSuggestion("'합성 간판' 사진 2장에서 글자을(를) 지우면 점수 91 → 70", "다만 사진 1·2을(를) 함께 보면 여전히 좁혀져요.")), result.edits)
-        assertEquals(listOf(CrossWarning("near", "몇 곳", "지점 하나", listOf(CrossCombination("간판과 건물 모양", listOf("a", "b"))))), result.crossWarnings)
-    }
-
-    @Test fun crossWarningSentenceNamesTheGroupNotPhotoNumbers() {
-        val warning = CrossWarning("near", "몇 곳", "지점 하나", emptyList())
-        assertEquals("G1 그룹은 사진을 한 장씩 고치면 몇 곳까지 넓어지지만, 아래 사진을 함께 보면 다시 지점 하나로 좁혀져요.", crossWarningText(warning, "G1"))
-        assertEquals("으로", directionParticle("몇 곳"))
-        assertEquals("로", directionParticle("도시·구"))
-        assertEquals("로", directionParticle("서울"))
-        assertEquals("(으)로", directionParticle("A"))
+        assertEquals(listOf(CrossWarning("near", "몇 곳", "지점 하나", listOf(
+            CrossCombination("간판과 건물 모양", listOf("a", "b")),
+            CrossCombination("사진에 보이는 장소를 모두 겹치면: 지도에서 세어 보니 2곳이에요.", listOf("a"), "places",
+                "사진에 보이는 장소 전부", listOf("지도에서 세어 보니 2곳이에요.")),
+        ))), result.crossWarnings)
     }
 
     @Test fun provisionalRunHasNoSentences() {

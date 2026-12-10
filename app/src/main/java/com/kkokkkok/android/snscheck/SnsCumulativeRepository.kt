@@ -115,7 +115,18 @@ data class CrossWarning(
     val combinations: List<CrossCombination>,
 )
 
-data class CrossCombination(val label: String, val assetIds: List<String>)
+/**
+ * One combination that narrows the group again. [kind] is "combination" (clues across photos) or "places" (every kind
+ * of place the photos show, counted on the map); [name] names it, [detail] says why it narrows and what the map count
+ * found; [label] is name and detail as one text.
+ */
+data class CrossCombination(
+    val label: String,
+    val assetIds: List<String>,
+    val kind: String = "combination",
+    val name: String = "",
+    val detail: List<String> = emptyList(),
+)
 
 data class SnsExposureResult(
     val sampleScore: Int?,
@@ -391,7 +402,13 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
                 unitAfterEdits = warning.optString("unitAfterEdits"),
                 unitReadTogether = warning.optString("unitReadTogether"),
                 combinations = warning.optJSONArray("combinations").objects().map {
-                    CrossCombination(it.optString("label"), it.optJSONArray("assetIds").stringItems())
+                    CrossCombination(
+                        label = it.optString("label"),
+                        assetIds = it.optJSONArray("assetIds").stringItems(),
+                        kind = it.optString("kind").ifBlank { "combination" },
+                        name = if (it.isNull("name")) "" else it.optString("name"),
+                        detail = it.optJSONArray("detail").stringItems().filter(String::isNotBlank),
+                    )
                 },
             )
         }.filter { warning -> groups.any { it.id == warning.groupId } },

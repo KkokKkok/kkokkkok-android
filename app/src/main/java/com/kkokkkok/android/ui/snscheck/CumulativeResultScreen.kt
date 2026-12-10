@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kkokkkok.android.R
 import com.kkokkkok.android.analysis.ClueRisk
-import com.kkokkkok.android.snscheck.CrossWarning
 import com.kkokkkok.android.snscheck.GroupView
 import com.kkokkkok.android.snscheck.PriorityPhoto
 import com.kkokkkok.android.snscheck.ProtectionPriority
@@ -47,7 +46,6 @@ import com.kkokkkok.android.snscheck.SnsExposureResult
 import com.kkokkkok.android.snscheck.SnsPlaceKind
 import com.kkokkkok.android.snscheck.SnsPlaceOption
 import com.kkokkkok.android.snscheck.SnsPostPreview
-import com.kkokkkok.android.snscheck.crossWarningText
 import com.kkokkkok.android.snscheck.distanceFromPlace
 import com.kkokkkok.android.snscheck.groupViews
 import com.kkokkkok.android.snscheck.groupZone
@@ -109,18 +107,12 @@ internal fun CumulativeResultScreen(
             }
             groups.forEach { group -> GroupCard(group, result.posts, place, onClick = onOpenGroup?.let { open -> { open(group.group.id) } }) }
         }
-        if (result.reasons.isNotEmpty()) ResultCard {
-            KkokText("이 점수가 나온 이유", Modifier.semantics { heading() }, KkokTypography.TitleMedium)
-            result.reasons.forEach { KkokText("• $it", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600) }
-        }
-        if (result.crossWarnings.isNotEmpty()) ResultCard(background = KkokColors.Point.copy(alpha = .35f)) {
-            KkokText("한 장씩 고쳐도 남는 위험", Modifier.semantics { heading() }, KkokTypography.TitleMedium)
-            result.crossWarnings.forEach { warning -> CrossWarningBody(warning, groups.firstOrNull { it.group.id == warning.groupId }?.label, result.posts) }
-        }
-        if (result.excluded.isNotEmpty()) ResultCard {
-            KkokText("이번 결과에서 제외된 사진 ${result.excluded.size}장", style = KkokTypography.TitleMedium)
-            result.excluded.forEach { KkokText("• $it", style = KkokTypography.BodySmall, color = KkokColors.Gray600) }
-        }
+        if (result.reasons.isNotEmpty()) ScoreReasonsCard(result.reasons)
+        if (result.crossWarnings.isNotEmpty()) CrossWarningCard(
+            warnings = result.crossWarnings,
+            groupLabelOf = { id -> groups.firstOrNull { it.group.id == id }?.label },
+            posts = result.posts,
+        )
     }
 }
 
@@ -233,18 +225,6 @@ private fun PriorityRow(index: Int, photo: PriorityPhoto, post: SnsPostPreview?,
 }
 
 /** A cross warning as a sentence and, per combination, what gives the place away and the photos that do. */
-@Composable
-internal fun CrossWarningBody(warning: CrossWarning, groupLabel: String?, posts: List<SnsPostPreview>) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        KkokText(crossWarningText(warning, groupLabel), style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Ink)
-        warning.combinations.forEach { combination ->
-            val photos = combination.assetIds.mapNotNull { id -> posts.firstOrNull { it.id == id } }
-            if (combination.label.isNotBlank()) KkokText("• ${combination.label}", style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Gray600)
-            if (photos.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { photos.take(5).forEach { PostThumb(it, 44.dp, 12.dp) } }
-        }
-    }
-}
-
 /** Figma Group/G1 card. */
 @Composable
 private fun GroupCard(group: GroupView, posts: List<SnsPostPreview>, place: SnsPlaceOption?, onClick: (() -> Unit)?) {

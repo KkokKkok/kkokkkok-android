@@ -32,6 +32,14 @@ fun groupTitle(group: CumulativeGroupSummary): String =
 fun sharedCues(group: CumulativeGroupSummary): List<String> =
     group.cueTitles.filter { it.photoCount >= 2 }.ifEmpty { group.cueTitles }.map { it.title }
 
+/** The same-spot card's wording (user's, 2026-12-10): the title counts the photos, the note says a model judged it, without naming it. */
+fun sameSpotTitle(photoCount: Int): String = "비슷한 배경이 반복되는 사진 ${photoCount}장"
+
+const val SAME_SPOT_NOTE = "모델이 일치한다고 판단했어요."
+/** Why repeated backgrounds matter (user's pick, 2026-12-11); shown on the result screen's card. */
+const val SAME_SPOT_RISK = "같은 배경이 여러 사진에 반복되면, 사진을 이어 보는 것만으로 자주 가는 곳이 드러날 수 있어요."
+const val SAME_SPOT_PARTIAL_NOTE = "일부만 확인했어요. 다시 실행하면 더해져요."
+
 /** Photos showing a cue in groups where two or more photos show one (Figma "게시물 10개 중 8개"). */
 fun repeatedPostCount(result: SnsExposureResult): Int =
     result.groups.filter { it.cueAssetIds.size >= 2 }.flatMap { it.cueAssetIds }.distinct().size

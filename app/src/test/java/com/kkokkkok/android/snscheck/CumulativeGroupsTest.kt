@@ -157,4 +157,20 @@ class CumulativeGroupsTest {
         assertEquals(emptyList<EditSuggestion>(), result.edits)
         assertEquals(emptyList<CrossWarning>(), result.crossWarnings)
     }
+
+    @Test fun sameSpotSetsComeWithTheirGroupAndAsOneSummary() {
+        val json = JSONObject(response.toString())
+        json.getJSONArray("groups").getJSONObject(1).put("sameSpotSets", org.json.JSONArray("[[\"a\",\"b\",\"c\"]]"))
+        json.put("sameSpot", JSONObject("""{"status":"partial","pairsLeft":2,"sets":[{"assetIds":["a","b","c"],"groupId":"near"},
+            {"assetIds":["d","e"],"groupId":null},{"assetIds":["f","gone"],"groupId":null}]}"""))
+        val result = parseCumulativeResult(json, posts)
+        assertEquals(listOf(listOf("a", "b", "c")), result.groups.first { it.id == "near" }.sameSpotSets)
+        assertEquals(emptyList<List<String>>(), result.groups.first { it.id == "far" }.sameSpotSets)
+        // A photo the result does not show drops out, and with it a set of one.
+        assertEquals(SameSpotSummary(setCount = 2, photoCount = 5, partial = true, sets = listOf(listOf("a", "b", "c"), listOf("d", "e"))), result.sameSpot)
+        assertEquals("비슷한 배경이 반복되는 사진 5장", sameSpotTitle(result.sameSpot!!.photoCount))
+        // A run without the check, or one that found nothing: no summary, no sets.
+        assertNull(parseCumulativeResult(response, posts).sameSpot)
+        assertNull(parseCumulativeResult(JSONObject(response.toString()).put("sameSpot", JSONObject("""{"status":"done","sets":[]}""")), posts).sameSpot)
+    }
 }

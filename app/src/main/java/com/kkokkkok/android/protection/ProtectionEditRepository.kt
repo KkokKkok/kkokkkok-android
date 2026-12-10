@@ -25,10 +25,14 @@ data class ProtectionPreview(
     val verificationInspectionId: String? = null,
     /** Clue counts of the finished re-inspection, compared with the original's on the result screen. */
     val verificationCounts: com.kkokkkok.android.analysis.RiskCounts? = null,
+    /** The backend's edit id, so a failed re-inspection can be asked for again. */
+    val editId: String? = null,
 )
 
 interface ProtectionEditRepository {
     suspend fun refreshVerification(preview: ProtectionPreview): ProtectionPreview = preview
+    /** Starts the re-inspection again after it failed; the preview then follows the new one. */
+    suspend fun retryVerification(preview: ProtectionPreview): ProtectionPreview = preview
     suspend fun createEdit(
         inspectionId: String,
         cueIds: List<String>,
@@ -103,7 +107,18 @@ class BackendProtectionEditRepository(
             verificationCueCount = if (verificationSummary?.optBoolean("mock") == true) null else counts?.shown,
             verificationInspectionId = response.optString("verificationInspectionId").takeIf { it.isNotBlank() && it != "null" },
             verificationCounts = if (verificationSummary?.optBoolean("mock") == true) null else counts,
+            editId = response.optString("editId").takeIf { it.isNotBlank() && it != "null" } ?: idempotencyKey,
         )
+    }
+
+    override suspend fun retryVerification(preview: ProtectionPreview): ProtectionPreview = withContext(Dispatchers.IO) {
+        val editId = preview.editId ?: return@withContext preview
+        val response = requestJson("/api/edits/$editId/verification", "POST", JSONObject(), editId)
+        val inspectionId = response.optString("verificationInspectionId").takeIf { it.isNotBlank() && it != "null" }
+            ?: return@withContext preview
+        refreshVerification(preview.copy(verificationInspectionId = inspectionId,
+            verificationStatus = response.optString("verificationStatus").ifBlank { "queued" },
+            verificationScore = null, verificationCueCount = null, verificationCounts = null))
     }
 
     override suspend fun refreshVerification(preview: ProtectionPreview): ProtectionPreview = withContext(Dispatchers.IO) {

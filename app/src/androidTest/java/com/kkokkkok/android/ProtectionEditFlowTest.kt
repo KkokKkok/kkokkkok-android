@@ -103,6 +103,41 @@ class ProtectionEditFlowTest {
     }
 
     @Test
+    fun editingAgainSendsANewRequestAndAFailedReInspectionCanBeAskedForAgain() {
+        val keys = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val retries = java.util.concurrent.atomic.AtomicInteger(0)
+        val failed = com.kkokkkok.android.protection.ProtectionPreview(Uri.parse("file:///synthetic.png"), false, null, "synthetic",
+            "failed", null, null, "verify-failed", editId = "edit-synthetic")
+        val repository = object : com.kkokkkok.android.protection.ProtectionEditRepository {
+            override suspend fun createEdit(inspectionId: String, cueIds: List<String>, preservePrompt: String, editStrength: Int, idempotencyKey: String, sourcePhoto: Uri): com.kkokkkok.android.protection.ProtectionPreview {
+                keys += idempotencyKey
+                return failed
+            }
+            override suspend fun refreshVerification(preview: com.kkokkkok.android.protection.ProtectionPreview) =
+                preview.copy(verificationStatus = "completed", verificationCueCount = 0)
+            override suspend fun retryVerification(preview: com.kkokkkok.android.protection.ProtectionPreview): com.kkokkkok.android.protection.ProtectionPreview {
+                retries.incrementAndGet()
+                return preview.copy(verificationInspectionId = "verify-again", verificationStatus = "queued")
+            }
+        }
+        val edit = ProtectionEditViewModel(repository)
+        compose.runOnIdle {
+            edit.begin(Uri.parse("file:///synthetic.png"), AnalysisResult(null,
+                listOf(AnalysisClue("cue", "합성 간판", "합성 설명", ClueKind.TEXT, ClueRisk.CAUTION, NormalizedRegion(.1f, .1f, .5f, .4f))), false, inspectionId = "synthetic"))
+            edit.createPreview()
+        }
+        compose.waitUntil(6_000) { edit.state.value.preview?.verificationStatus == "failed" }
+        // "다시 수정" goes back to the request; asking again without changes is a new edit.
+        compose.runOnIdle { edit.back(); edit.createPreview() }
+        compose.waitUntil(6_000) { keys.size == 2 && edit.state.value.preview != null }
+        assertTrue(keys[0] != keys[1])
+        compose.runOnIdle { edit.retryVerification() }
+        compose.waitUntil(6_000) { edit.state.value.preview?.verificationStatus == "completed" }
+        assertEquals(1, retries.get())
+        assertEquals("verify-again", edit.state.value.preview?.verificationInspectionId)
+    }
+
+    @Test
     fun protectionEditShowsActualRequestFlowAndMarksTestEditAsMock() {
         val edit = ProtectionEditViewModel()
         compose.setContent { KkokKkokApp(PhotoSelectionViewModel(), edit) }

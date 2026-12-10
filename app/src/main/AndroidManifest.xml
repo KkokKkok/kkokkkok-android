@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Where a picked photo was taken (EXIF GPS): the system may zero the location in what it hands to an
+         app without this, and the cumulative check then has no capture position for the photo. -->
+    <uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION" />
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"

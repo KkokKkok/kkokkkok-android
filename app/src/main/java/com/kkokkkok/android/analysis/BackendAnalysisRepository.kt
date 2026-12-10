@@ -28,6 +28,11 @@ class BackendAnalysisRepository(
     private val pollIntervalMillis: Long = 1_000,
     // 1,500 s: text reading alone can take minutes on the analysis server.
     private val maxPollCount: Int = 1_500,
+    /**
+     * The media store's Uri for a picked photo, which can be asked for in the original (with its EXIF location).
+     * A Uri it cannot place is returned as it is, or the call may throw: the copy is uploaded then.
+     */
+    private val originalOf: (Uri) -> Uri? = { it },
 ) : AnalysisRepository {
     private val baseUrl = baseUrl.trimEnd('/')
     private val uploadMutex = Mutex()
@@ -160,9 +165,7 @@ class BackendAnalysisRepository(
                 output.write("--$boundary\r\n".toByteArray())
                 output.write("Content-Disposition: form-data; name=\"photo\"; filename=\"photo.$extension\"\r\n".toByteArray())
                 output.write("Content-Type: $mimeType\r\n\r\n".toByteArray())
-                val input = contentResolver.openInputStream(uri)
-                    ?: throw IOException("선택한 사진을 읽을 수 없어요.")
-                input.use { it.copyTo(output) }
+                openPhoto(uri).use { it.copyTo(output) }
                 output.write("\r\n--$boundary--\r\n".toByteArray())
             }
             val response = readJsonResponse(connection)
@@ -174,6 +177,35 @@ class BackendAnalysisRepository(
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * The photo's bytes for upload, with its EXIF location where the system gives it. The original is asked
+     * for first (MediaStore.setRequireOriginal, which takes ACCESS_MEDIA_LOCATION and a Uri the media store
+     * serves); when that is refused the Uri is read as it was picked. On a Galaxy S25+ (2026-12-10) the
+     * request for the original of a file-picker document was refused with a SecurityException and the
+     * document read as picked still carried the location; a photo-picker Uri gave a copy with the location
+     * zeroed either way. A photo that arrives without a location has its capture place asked for later.
+     */
+    private fun openPhoto(uri: Uri): java.io.InputStream {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            // Which way a photo went is logged in debug builds (the kind of Uri and the failure's class only).
+            val note = { text: String -> if (com.kkokkkok.android.BuildConfig.DEBUG) android.util.Log.d("KkokUpload", text) }
+            try {
+                val media = originalOf(uri) ?: uri
+                contentResolver.openInputStream(android.provider.MediaStore.setRequireOriginal(media))?.let {
+                    note("original from=${uri.authority} via=${media.authority}")
+                    return it
+                }
+            } catch (failure: IOException) {
+                // Not served in the original: fall through to the copy.
+                note("copy from=${uri.authority} because=${failure.javaClass.simpleName}")
+            } catch (failure: RuntimeException) {
+                // No permission (SecurityException) or a Uri that has no original (UnsupportedOperationException).
+                note("copy from=${uri.authority} because=${failure.javaClass.simpleName}")
+            }
+        }
+        return contentResolver.openInputStream(uri) ?: throw IOException("선택한 사진을 읽을 수 없어요.")
     }
 
     private suspend fun createInspection(assetId: String, idempotencyKey: String, location: String?): JSONObject = withContext(Dispatchers.IO) {

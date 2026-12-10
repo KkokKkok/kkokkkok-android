@@ -7,10 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
-import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,7 +99,12 @@ class MainActivity : ComponentActivity() {
             com.kkokkkok.android.account.BackendLoginRepository(com.kkokkkok.android.network.InstallationIdentity(this)),
         )
         val selectionFactory = PhotoSelectionViewModelFactory(
-            BackendAnalysisRepository(contentResolver, BuildConfig.BACKEND_BASE_URL),
+            BackendAnalysisRepository(contentResolver, BuildConfig.BACKEND_BASE_URL, originalOf = { uri ->
+                // A photo chosen in the system file picker is a document: its media store Uri is the one an
+                // original can be asked of.
+                if (android.os.Build.VERSION.SDK_INT >= 29 && android.provider.DocumentsContract.isDocumentUri(this, uri))
+                    android.provider.MediaStore.getMediaUri(this, uri) else uri
+            }),
         )
         val historyFactory = HistoryViewModelFactory(
             BackendHistoryRepository(this, BuildConfig.BACKEND_BASE_URL),
@@ -236,7 +238,7 @@ internal fun KkokKkokApp(
     LaunchedEffect(accountState.signupCompleted) {
         if (accountState.signupCompleted) accountPage.value = AccountPage.COMPLETION
     }
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             if (protectionPicker.value) {
                 protectionPicker.value = false
@@ -246,8 +248,33 @@ internal fun KkokKkokApp(
             }
         }
     }
-    val multiPicker = rememberLauncherForActivityResult(PickMultipleVisualMedia(maxItems = 20)) { uris ->
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (!protectionPicker.value) selection.onPhotosPicked(uris)
+    }
+    // Photos are chosen in the system file picker, not the photo picker: the photo picker hands over a copy
+    // whose EXIF location is zeroed even to an app that holds ACCESS_MEDIA_LOCATION (checked on a Galaxy S25+,
+    // 2026-12-10). On that device a document from the file picker arrived with its location. The permission
+    // was held then and whether the location arrives without it was not checked, so it is asked for right
+    // before the picker opens. The picker opens whatever the answer: a photo that arrives without a location
+    // has its capture place asked for later, as before.
+    val pendingPickerIsMultiple = remember { mutableStateOf<Boolean?>(null) }
+    fun openPicker(multiple: Boolean) {
+        val types = arrayOf("image/jpeg", "image/png", "image/webp")
+        if (multiple) multiPicker.launch(types) else picker.launch(types)
+    }
+    val mediaLocationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pendingPickerIsMultiple.value?.let(::openPicker)
+        pendingPickerIsMultiple.value = null
+    }
+    fun pickPhotos(multiple: Boolean) {
+        val permission = android.Manifest.permission.ACCESS_MEDIA_LOCATION
+        if (android.os.Build.VERSION.SDK_INT < 29 ||
+            context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            openPicker(multiple)
+        } else {
+            pendingPickerIsMultiple.value = multiple
+            mediaLocationPermission.launch(permission)
+        }
     }
     if (showPhotoAccessInfo.value) {
         PhotoAccessInfoDialog(
@@ -255,8 +282,7 @@ internal fun KkokKkokApp(
             onDismiss = { showPhotoAccessInfo.value = false },
             onContinue = {
                 showPhotoAccessInfo.value = false
-                if (protectionPicker.value) picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
-                else multiPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                pickPhotos(multiple = !protectionPicker.value)
             },
         )
     }
@@ -468,7 +494,7 @@ internal fun KkokKkokApp(
             onChangePhoto = {
                 protection.leave()
                 protectionPicker.value = false
-                picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                pickPhotos(multiple = false)
             },
             onLocation = protection::updateLocation,
             onContinue = {
@@ -510,7 +536,7 @@ internal fun KkokKkokApp(
             },
             onChangePhoto = {
                 protectionPicker.value = false
-                multiPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+                pickPhotos(multiple = true)
             },
             onLocation = selection::updateLocation,
             onStart = {

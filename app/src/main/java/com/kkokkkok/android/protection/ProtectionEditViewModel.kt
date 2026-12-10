@@ -35,6 +35,8 @@ data class ProtectionEditState(
     val errorMessage: String? = null,
     val preview: ProtectionPreview? = null,
     val idempotencyKey: String? = null,
+    /** A failed re-inspection is being asked for again. */
+    val retryingVerification: Boolean = false,
     /** Clue counts of the original inspection, shown next to the re-inspection's. */
     val originalCounts: RiskCounts? = null,
 )
@@ -179,7 +181,28 @@ class ProtectionEditViewModel(
             ProtectionStep.LOCATION -> ProtectionEditState()
             ProtectionStep.TARGETS -> current.copy(step = ProtectionStep.LOCATION)
             ProtectionStep.REQUEST -> current.copy(step = ProtectionStep.TARGETS)
-            ProtectionStep.RESULT -> current.copy(step = ProtectionStep.REQUEST, preview = null)
+            // A new request key: asking again from here is a new edit, not the one just shown.
+            ProtectionStep.RESULT -> current.copy(step = ProtectionStep.REQUEST, preview = null, idempotencyKey = null,
+                retryingVerification = false)
+        }
+    }
+
+    fun retryVerification() {
+        val current = mutableState.value
+        val preview = current.preview ?: return
+        if (current.retryingVerification || preview.verificationStatus != "failed") return
+        verificationJob?.cancel()
+        verificationJob = viewModelScope.launch {
+            mutableState.value = current.copy(retryingVerification = true, errorMessage = null)
+            try {
+                val next = repository.retryVerification(preview)
+                mutableState.value = mutableState.value.copy(preview = next, retryingVerification = false)
+                watchVerification(next)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(retryingVerification = false,
+                    errorMessage = "재검사를 다시 요청하지 못했어요. 잠시 후 다시 시도해 주세요.")
+            }
         }
     }
 }

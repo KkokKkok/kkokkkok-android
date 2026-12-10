@@ -64,13 +64,15 @@ internal fun ProtectionEditFlow(
     nextPhotoLabel: String? = null,
     onNextPhoto: (() -> Unit)? = null,
     onFinish: (() -> Unit)? = null,
+    onRetryVerification: (() -> Unit)? = null,
 ) {
     when (state.step) {
         ProtectionStep.LOCATION -> LocationScreen(state, onBack, onChangePhoto, onLocation, onContinue)
         ProtectionStep.TARGETS -> TargetScreen(state, onBack, onToggleTarget, onContinue, photoLabel)
         ProtectionStep.REQUEST -> RequestScreen(state, onBack, onRequest, onSuggestion, onCreate, photoLabel)
         ProtectionStep.RESULT -> ProtectionResultScreen(state, onBack, onReedit = onBack, photoLabel = photoLabel,
-            nextPhotoLabel = nextPhotoLabel, onNextPhoto = onNextPhoto, onFinish = onFinish)
+            nextPhotoLabel = nextPhotoLabel, onNextPhoto = onNextPhoto, onFinish = onFinish,
+            onRetryVerification = onRetryVerification)
     }
 }
 
@@ -333,7 +335,7 @@ private fun RequestScreen(
 @Composable
 internal fun ProtectionResultScreen(state: ProtectionEditState, onBack: () -> Unit, onReedit: (() -> Unit)?,
     photoLabel: String? = null, nextPhotoLabel: String? = null, onNextPhoto: (() -> Unit)? = null,
-    onFinish: (() -> Unit)? = null) {
+    onFinish: (() -> Unit)? = null, onRetryVerification: (() -> Unit)? = null) {
     val preview = state.preview
     val context = LocalContext.current
     val exporter = remember(context) { EditedPhotoExporter(context) }
@@ -387,7 +389,15 @@ internal fun ProtectionResultScreen(state: ProtectionEditState, onBack: () -> Un
                     "queued", "processing", "submitting" -> "수정한 사진을 다시 검사하고 있어요."
                     else -> "재검사 상태를 확인할 수 없어요."
                 }
-                KkokText(verificationLabel, style = KkokTypography.BodySmall, color = KkokColors.Gray600)
+                if (preview?.verificationStatus == "failed" && onRetryVerification != null) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        KkokText(verificationLabel, Modifier.weight(1f), KkokTypography.BodySmall, KkokColors.Gray600)
+                        KkokText(if (state.retryingVerification) "요청 중…" else "다시 검사",
+                            Modifier.clip(CircleShape).clickable(enabled = !state.retryingVerification, role = Role.Button,
+                                onClick = onRetryVerification).padding(horizontal = 10.dp, vertical = 6.dp),
+                            KkokTypography.LabelLarge, if (state.retryingVerification) KkokColors.Gray500 else KkokColors.Primary)
+                    }
+                } else KkokText(verificationLabel, style = KkokTypography.BodySmall, color = KkokColors.Gray600)
                 val after = preview?.verificationCounts
                 val before = state.originalCounts
                 when {

@@ -508,6 +508,7 @@ internal fun KkokKkokApp(
             onRequest = protection::updateRequest,
             onSuggestion = protection::useSuggestion,
             onCreate = protection::createPreview,
+            onRetryVerification = protection::retryVerification,
             photoLabel = if (cumulativeEditPhotos.value.isNotEmpty()) "사진 ${cumulativeEditIndex.value + 1} / ${cumulativeEditPhotos.value.size}" else null,
             nextPhotoLabel = if (cumulativeEditPhotos.value.isEmpty()) null
                 else if (cumulativeEditIndex.value < cumulativeEditPhotos.value.lastIndex) "다음 사진 편집" else "누적 결과로 돌아가기",

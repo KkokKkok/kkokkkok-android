@@ -52,4 +52,13 @@ class ScoreReasonsTest {
         assertEquals(listOf("CAFE. CO"), parsed.clues.map { it.place })
         assertEquals(listOf(ClueWord("CAFE. CO", "글자")), parsed.clues[0].words)
     }
+
+    @Test
+    fun readsCuesNamedInKoreanByTheScoreService() {
+        val parsed = parseScoreReasons(listOf(
+            "'조명 켜진 돔 건물'의 조명 켜진 돔 건물(으)로 장소를 특정할 수 있고, '독특한 구조물이 보이는 곳'의 독특한 구조물 단서(으)로 후보가 몇 곳으로 줄어요.",
+        ))
+        assertEquals(listOf("조명 켜진 돔 건물", "독특한 구조물이 보이는 곳"), parsed.clues.map { it.place })
+        assertEquals(listOf(listOf(ClueWord("조명 켜진 돔 건물")), listOf(ClueWord("독특한 구조물 단서"))), parsed.clues.map { it.words })
+    }
 }

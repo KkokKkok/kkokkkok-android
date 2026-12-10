@@ -340,12 +340,26 @@ class BackendSnsCumulativeRepository(
 
 }
 
+/**
+ * What to call one kind of cue. Writing keeps its letters ("'ROOT HAUS' 글자"); any other cue takes the Korean card
+ * wording its photos' inspections gave it (`display.title`, the most common one), because its own title can be the
+ * detector's English ("Commercial Signage"). Without any wording the title is kept.
+ */
+internal fun cueName(title: String, rows: List<JSONObject>): String {
+    if (WRITING_TITLE.matches(title)) return title
+    return rows.mapNotNull { row -> row.optJSONObject("display")?.optString("title")?.trim()?.takeIf(String::isNotBlank) }
+        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: title
+}
+
+private val WRITING_TITLE = Regex("^'.+' 글자$")
+
 /** Parses a cumulative run; photos the run excluded drop out of [SnsExposureResult.posts]. */
 internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostPreview>): SnsExposureResult {
     val groups = response.optJSONArray("groups").objects().mapIndexed { index, group ->
         val evidence = group.optJSONArray("evidence").objects()
+        // Rows of one kind of cue share a title; they are shown by the Korean card wording of their photos.
         val cueTitles = evidence.groupBy { it.optString("title") }.filterKeys(String::isNotBlank)
-            .map { (title, rows) -> GroupCue(title, rows.map { it.optString("assetId") }.distinct().size) }
+            .map { (title, rows) -> GroupCue(cueName(title, rows), rows.map { it.optString("assetId") }.distinct().size) }
             .sortedByDescending { it.photoCount }
         CumulativeGroupSummary(
             id = group.optString("groupId", "group-$index"),
@@ -354,7 +368,8 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
             independentPhotoCount = group.optInt("independentPhotoCount"),
             visitDays = group.optInt("visitDays"),
             distanceBand = group.optString("placeDistanceBand"),
-            evidence = evidence.map { it.optString("title") }.distinct(),
+            evidence = evidence.map { it.optString("title") }.distinct()
+                .map { title -> cueName(title, evidence.filter { it.optString("title") == title }) }.distinct(),
             assetIds = group.optJSONArray("assetIds").stringItems(),
             // The run's own level when it gives one; older runs only have the cue strengths.
             risk = if (group.has("riskLevel")) group.optString("riskLevel").toClueRisk()

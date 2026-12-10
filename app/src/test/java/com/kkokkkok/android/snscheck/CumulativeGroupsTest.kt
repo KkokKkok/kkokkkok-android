@@ -35,6 +35,16 @@ class CumulativeGroupsTest {
         assertEquals(setOf("a", "b", "c"), groups.getValue("near").cueAssetIds)
     }
 
+    @Test fun cuesAreNamedByTheirKoreanWordingNotTheDetectorsEnglish() {
+        fun row(asset: String, title: String, display: String?) = JSONObject(
+            """{"assetId":"$asset","title":"$title"${display?.let { ",\"display\":{\"title\":\"$it\"}" } ?: ""}}""")
+        assertEquals("편의점 간판", cueName("Commercial Signage",
+            listOf(row("a", "Commercial Signage", "편의점 간판"), row("b", "Commercial Signage", "편의점 간판"), row("c", "Commercial Signage", "가게 간판"))))
+        // Writing keeps its letters, and a cue without any wording keeps its title.
+        assertEquals("'ROOT HAUS' 글자", cueName("'ROOT HAUS' 글자", listOf(row("a", "'ROOT HAUS' 글자", "루트하우스 간판"))))
+        assertEquals("Bridge Structures", cueName("Bridge Structures", listOf(row("a", "Bridge Structures", null))))
+    }
+
     @Test fun groupWithoutEvidenceHasNoRisk() {
         val bare = JSONObject(response.toString().replace(Regex("\"evidence\":\\[[^\\]]*\\]"), "\"evidence\":[]"))
         assertNull(parseCumulativeResult(bare, posts).groups.first().risk)

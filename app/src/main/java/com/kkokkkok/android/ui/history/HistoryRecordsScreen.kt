@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +62,7 @@ import com.kkokkkok.android.ui.design.KkokColors
 import com.kkokkkok.android.ui.design.KkokSpacing
 import com.kkokkkok.android.ui.design.KkokText
 import com.kkokkkok.android.ui.design.KkokTypography
+import com.kkokkkok.android.ui.profile.ConfirmDialog
 
 @Composable
 fun HistoryRecordsScreen(
@@ -98,7 +100,7 @@ fun HistoryRecordsScreen(
                             records.forEach { record ->
                                 HistoryRecordCard(record, onClick = if (record.kind == HistoryKind.PHOTO || record.cumulativeResult != null) {
                                     { onOpenRecord(record) }
-                                } else null)
+                                } else null, onLongClick = { viewModel.requestDelete(record) })
                             }
                         }
                     }
@@ -108,6 +110,24 @@ fun HistoryRecordsScreen(
         }
         HistoryTabBar(onHome = onHome, onProtectionHistory = onProtectionHistory, onAccount = onAccount)
     }
+    state.pendingDelete?.let { record ->
+        ConfirmDialog(
+            title = "기록을 삭제할까요?",
+            body = deleteMessage(record),
+            confirm = "삭제",
+            onDismiss = viewModel::dismissDelete,
+            onConfirm = viewModel::confirmDelete,
+            error = state.deleteError,
+            working = state.isDeleting,
+        )
+    }
+}
+
+private fun deleteMessage(record: HistoryRecord): String = when {
+    record.isMock -> "모의 기록이라 이 화면에서만 사라져요."
+    record.kind == HistoryKind.SNS -> "이 누적 분석 결과를 지워요. 장소와 저장한 사진은 남아요. 되돌릴 수 없어요."
+    record.inspectionStatus == "not_started" -> "서버에 저장한 이 사진을 지워요. 되돌릴 수 없어요."
+    else -> "이 검사 기록과 여기서 만든 보호 편집을 지워요. 이 사진의 마지막 기록이면 저장한 사진도 함께 지워져요. 되돌릴 수 없어요."
 }
 
 @Composable
@@ -172,14 +192,18 @@ private fun HistorySegment(kind: HistoryKind, onSelect: (HistoryKind) -> Unit) {
 }
 
 @Composable
-private fun HistoryRecordCard(record: HistoryRecord, onClick: (() -> Unit)?) {
+private fun HistoryRecordCard(record: HistoryRecord, onClick: (() -> Unit)?, onLongClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(KkokColors.White)
-            .then(if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick))
+            // Long press opens the delete confirmation; a card that does not open still takes it.
+            .combinedClickable(role = Role.Button, onClickLabel = onClick?.let { "기록 열기" },
+                onLongClickLabel = "기록 삭제", onLongClick = onLongClick, onClick = onClick ?: {})
             .semantics(mergeDescendants = true) {
                 contentDescription = "${record.title} 기록"
-                if (onClick != null) role = Role.Button else disabled()
-            }.padding(12.dp),
+                role = Role.Button
+            }
+            .testTag("history-record-${record.id}")
+            .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

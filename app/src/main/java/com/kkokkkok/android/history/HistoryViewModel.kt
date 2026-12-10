@@ -17,6 +17,10 @@ data class HistoryState(
     val isSearchOpen: Boolean = false,
     val isLoading: Boolean = true,
     val error: Boolean = false,
+    /** The record whose delete confirmation is open. */
+    val pendingDelete: HistoryRecord? = null,
+    val isDeleting: Boolean = false,
+    val deleteError: String? = null,
 ) {
     val visibleRecords: List<HistoryRecord>
         get() = records.filter { it.title.contains(query.trim(), ignoreCase = true) }
@@ -56,15 +60,50 @@ class HistoryViewModel(
         mutableState.value = mutableState.value.copy(query = query.take(40))
     }
 
+    fun requestDelete(record: HistoryRecord) {
+        if (mutableState.value.isDeleting) return
+        mutableState.value = mutableState.value.copy(pendingDelete = record, deleteError = null)
+    }
+
+    fun dismissDelete() {
+        if (mutableState.value.isDeleting) return
+        mutableState.value = mutableState.value.copy(pendingDelete = null, deleteError = null)
+    }
+
+    fun confirmDelete() {
+        val record = mutableState.value.pendingDelete ?: return
+        if (mutableState.value.isDeleting) return
+        mutableState.value = mutableState.value.copy(isDeleting = true, deleteError = null)
+        viewModelScope.launch {
+            try {
+                repository.deleteRecord(record)
+                mutableState.value = mutableState.value.copy(
+                    isDeleting = false, pendingDelete = null,
+                    records = mutableState.value.records.filterNot { it.id == record.id },
+                )
+                // Deleting a photo's last record also removes the photo, which can change other rows.
+                load(quiet = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    isDeleting = false,
+                    deleteError = failure.message ?: "기록을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.",
+                )
+            }
+        }
+    }
+
     fun refresh() = load()
 
     fun retry() = load()
 
-    private fun load() {
+    /** [quiet] keeps the current list on screen while it reloads. */
+    private fun load(quiet: Boolean = false) {
       loadJob?.cancel()
       loadJob = viewModelScope.launch {
         val kind = mutableState.value.kind
-        mutableState.value = mutableState.value.copy(isLoading = true, error = false, isMock = repository.isMock(kind))
+        mutableState.value = mutableState.value.copy(isLoading = !quiet, error = false, isMock = repository.isMock(kind))
         try {
             val records = repository.getRecords(kind)
             mutableState.value = mutableState.value.copy(records = records, isLoading = false)

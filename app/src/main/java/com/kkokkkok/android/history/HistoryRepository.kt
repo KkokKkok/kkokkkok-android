@@ -48,6 +48,12 @@ data class HistoryRecord(
 interface HistoryRepository {
     suspend fun getRecords(kind: HistoryKind): List<HistoryRecord>
     fun isMock(kind: HistoryKind): Boolean = false
+
+    /**
+     * Deletes one record. A photo record takes its protection edits with it, and the photo too when it was the
+     * photo's last record. An SNS record deletes only that cumulative result.
+     */
+    suspend fun deleteRecord(record: HistoryRecord): Unit = throw IOException("이 기록은 삭제할 수 없어요.")
 }
 
 /** Uses the backend's stored photo gallery and per-photo inspection history. */
@@ -160,6 +166,28 @@ class BackendHistoryRepository(
         }.sortedByDescending { it.sortAt.orEmpty() }
     }
 
+    override suspend fun deleteRecord(record: HistoryRecord) = withContext(Dispatchers.IO) {
+        val path = when {
+            record.kind == HistoryKind.SNS -> "/api/cumulative-runs/${record.id}"
+            record.inspectionId != null -> "/api/inspections/${record.inspectionId}"
+            record.inspectionStatus == "not_started" && record.assetId != null -> "/api/assets/${record.assetId}"
+            // A request the analysis server has not acknowledged yet has no ID the app can name.
+            else -> throw IOException("접수 중인 검사는 잠시 후에 삭제해 주세요.")
+        }
+        val connection = openConnection(path, method = "DELETE")
+        try {
+            val status = com.kkokkkok.android.pilot.PilotCredentials.responseCode(connection)
+            if (status !in 200..299 && status != 404) {
+                val body = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                val message = runCatching { JSONObject(body).getJSONObject("error").getString("message") }.getOrNull()
+                throw IOException(if (status == 409 && message != null) message else "기록을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.")
+            }
+        } finally { connection.disconnect() }
+        // The photo may be gone now; a stale preview must not show up for it again.
+        record.assetId?.let { File(previewCache, "$it.image").delete() }
+        Unit
+    }
+
     private fun cachePhoto(assetId: String): Uri {
         previewCache.mkdirs()
         val target = File(previewCache, "$assetId.image")
@@ -193,9 +221,9 @@ class BackendHistoryRepository(
         finally { connection.disconnect() }
     }
 
-    private fun openConnection(path: String): HttpURLConnection =
+    private fun openConnection(path: String, method: String = "GET"): HttpURLConnection =
         (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
+            requestMethod = method
             connectTimeout = 10_000
             readTimeout = 20_000
             com.kkokkkok.android.pilot.PilotCredentials.authorize(this)
@@ -255,7 +283,11 @@ class MockHistoryRepository : HistoryRepository {
     override suspend fun getRecords(kind: HistoryKind): List<HistoryRecord> = when (kind) {
         HistoryKind.PHOTO -> photoRecords
         HistoryKind.SNS -> snsRecords
-    }
+    }.filterNot { it.id in deleted }
+
+    private val deleted = mutableSetOf<String>()
+
+    override suspend fun deleteRecord(record: HistoryRecord) { deleted += record.id }
 
     private val photoRecords = listOf(
         HistoryRecord("photo-cafe", HistoryKind.PHOTO, "오늘", "카페 창가 사진", "오후 3:12", 3, 72, true, 18, HistoryRisk.LOW, isMock = true),

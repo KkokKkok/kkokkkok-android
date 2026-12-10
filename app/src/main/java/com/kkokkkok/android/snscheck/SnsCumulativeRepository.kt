@@ -82,6 +82,8 @@ data class CumulativeGroupSummary(
     val map: GroupMap? = null,
     /** How far from its centre the run let the group's photos be. */
     val radiusMeters: Int = 100,
+    /** Photos of the group the run found to show the same background (the run's same-spot check), one list per set. */
+    val sameSpotSets: List<List<String>> = emptyList(),
 )
 
 data class GroupCue(val title: String, val photoCount: Int)
@@ -103,6 +105,13 @@ data class PriorityPhoto(
     val cueCount: Int,
     val risk: ClueRisk?,
 )
+
+/**
+ * What the run's same-spot check found over all groups: photos taken close together whose backgrounds
+ * an image-matching model (ALIKED + LightGlue, no language model) found to be the same.
+ * [partial]: the run ran out of time; running again adds the rest.
+ */
+data class SameSpotSummary(val setCount: Int, val photoCount: Int, val partial: Boolean, val sets: List<List<String>> = emptyList())
 
 /** One step of the score service's edit order: what to erase and what it changes, as a sentence. */
 data class EditSuggestion(val text: String, val warning: String = "")
@@ -146,6 +155,8 @@ data class SnsExposureResult(
     /** The edit order the score service suggests (score service only). */
     val edits: List<EditSuggestion> = emptyList(),
     val crossWarnings: List<CrossWarning> = emptyList(),
+    /** Null when the run made no same-spot check or it found nothing. */
+    val sameSpot: SameSpotSummary? = null,
 )
 
 interface SnsCumulativeRepository {
@@ -378,6 +389,7 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
             cueAssetIds = evidence.map { it.optString("assetId") }.filter(String::isNotBlank).toSet(),
             map = group.optJSONObject("map")?.toGroupMap(),
             radiusMeters = group.optInt("locationGroupRadiusMeters", 100),
+            sameSpotSets = group.optJSONArray("sameSpotSets").arrays().map { it.stringItems() },
         )
     }
     val excludedRows = response.optJSONArray("excluded").objects()
@@ -390,6 +402,11 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
         SnsExposureCue(it.id, it.name, it.independentPhotoCount, "${it.visitDays}일 방문 · ${it.evidence.joinToString(" · ")}")
     }
     val posts = selected.filterNot { it.id in excludedIds }
+    // A set keeps the photos this result still shows; one photo alone is no set.
+    val shown = posts.mapTo(mutableSetOf()) { it.id }
+    val keep = { sets: List<List<String>> -> sets.map { set -> set.filter { it in shown }.distinct() }.filter { it.size >= 2 } }
+    val spot = response.optJSONObject("sameSpot")
+    val spotSets = keep(spot?.optJSONArray("sets").objects().map { it.optJSONArray("assetIds").stringItems() })
     return SnsExposureResult(
         sampleScore = if (response.isNull("score")) null else response.optInt("score"),
         sampleRiskLabel = when (response.optString("riskLevel")) {
@@ -405,7 +422,7 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
         algorithmVersion = response.optString("algorithmVersion"),
         scoreStatus = response.optString("scoreStatus"),
         notice = response.optString("scoreNotice"),
-        groups = groups,
+        groups = groups.map { it.copy(sameSpotSets = keep(it.sameSpotSets)) },
         excluded = excluded,
         priority = response.optJSONObject("protectionPriority")?.toPriority(posts.mapTo(mutableSetOf()) { it.id }),
         reasons = response.optJSONArray("reasons").stringItems().filter(String::isNotBlank),
@@ -427,6 +444,8 @@ internal fun parseCumulativeResult(response: JSONObject, selected: List<SnsPostP
                 },
             )
         }.filter { warning -> groups.any { it.id == warning.groupId } },
+        sameSpot = if (spot == null || spotSets.isEmpty()) null
+            else SameSpotSummary(spotSets.size, spotSets.sumOf { it.size }, spot.optString("status") == "partial", spotSets),
     )
 }
 
@@ -476,6 +495,10 @@ private fun Double.toClueRisk(): ClueRisk? = when {
 
 private fun JSONArray?.objects(): List<JSONObject> = this?.let { array ->
     (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+}.orEmpty()
+
+private fun JSONArray?.arrays(): List<JSONArray> = this?.let { array ->
+    (0 until array.length()).mapNotNull { array.optJSONArray(it) }
 }.orEmpty()
 
 private fun JSONArray?.stringItems(): List<String> = this?.let { array ->

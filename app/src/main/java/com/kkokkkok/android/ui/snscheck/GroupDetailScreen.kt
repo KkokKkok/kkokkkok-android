@@ -35,6 +35,8 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import com.kkokkkok.android.R
 import com.kkokkkok.android.snscheck.GroupView
+import com.kkokkkok.android.snscheck.SAME_SPOT_NOTE
+import com.kkokkkok.android.snscheck.sameSpotTitle
 import com.kkokkkok.android.snscheck.SnsExposureResult
 import com.kkokkkok.android.snscheck.SnsPlaceOption
 import com.kkokkkok.android.snscheck.bandLabel
@@ -144,6 +146,16 @@ internal fun GroupDetailScreen(
                         repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+            }
+            // Photos of the group whose backgrounds the run's image matching found to be the same, a row per set.
+            val spotSets = group.group.sameSpotSets.map { set -> set.mapNotNull { id -> photos.firstOrNull { it.id == id } } }.filter { it.size >= 2 }
+            if (spotSets.isNotEmpty()) Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(KkokColors.Secondary).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                KkokText(sameSpotTitle(spotSets.sumOf { it.size }), style = KkokTypography.LabelLarge)
+                spotSets.forEach { set ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { set.take(6).forEach { PostThumb(it, 44.dp, 12.dp) } }
+                }
+                KkokText(SAME_SPOT_NOTE, style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Heading), color = KkokColors.Gray600)
             }
             // What the run found for this group when it read the photos together; the general note otherwise.
             val warning = result.crossWarnings.firstOrNull { it.groupId == group.group.id }

@@ -40,6 +40,10 @@ import androidx.compose.ui.unit.dp
 import com.kkokkkok.android.R
 import com.kkokkkok.android.analysis.ClueRisk
 import com.kkokkkok.android.snscheck.GroupView
+import com.kkokkkok.android.snscheck.SAME_SPOT_NOTE
+import com.kkokkkok.android.snscheck.SAME_SPOT_PARTIAL_NOTE
+import com.kkokkkok.android.snscheck.SAME_SPOT_RISK
+import com.kkokkkok.android.snscheck.sameSpotTitle
 import com.kkokkkok.android.snscheck.PriorityPhoto
 import com.kkokkkok.android.snscheck.ProtectionPriority
 import com.kkokkkok.android.snscheck.SnsExposureResult
@@ -108,6 +112,20 @@ internal fun CumulativeResultScreen(
             groups.forEach { group -> GroupCard(group, result.posts, place, onClick = onOpenGroup?.let { open -> { open(group.group.id) } }) }
         }
         if (result.reasons.isNotEmpty()) ScoreReasonsCard(result.reasons)
+        result.sameSpot?.let { spot ->
+            ResultCard {
+                KkokText(sameSpotTitle(spot.photoCount), Modifier.semantics { heading() }, KkokTypography.TitleMedium)
+                KkokText(SAME_SPOT_RISK, style = KkokTypography.BodySmall.copy(lineBreak = LineBreak.Simple), color = KkokColors.Ink)
+                // The photos themselves, a row per set (a set is the photos the matching tied together).
+                spot.sets.forEach { set ->
+                    val photos = set.mapNotNull { id -> result.posts.firstOrNull { it.id == id } }
+                    if (photos.size >= 2) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { photos.take(5).forEach { PostThumb(it, 52.dp, 14.dp) } }
+                }
+                KkokText(SAME_SPOT_NOTE + if (spot.setCount > 1) " 모음 ${spot.setCount}개예요." else "",
+                    style = KkokTypography.LabelSmall, color = KkokColors.Gray600)
+                if (spot.partial) KkokText(SAME_SPOT_PARTIAL_NOTE, style = KkokTypography.LabelSmall, color = KkokColors.Gray400)
+            }
+        }
         if (result.crossWarnings.isNotEmpty()) CrossWarningCard(
             warnings = result.crossWarnings,
             groupLabelOf = { id -> groups.firstOrNull { it.group.id == id }?.label },

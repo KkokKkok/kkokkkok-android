@@ -120,7 +120,10 @@ private fun ClueNode(clue: ScoreClue, showLine: Boolean) {
                 KkokText(outcome, style = KkokTypography.LabelLarge, color = KkokColors.Gray600)
             }
         }
-        BasicText(highlightQuoted(words), style = KkokTypography.BodyMedium.copy(lineBreak = LineBreak.Simple, color = KkokColors.Gray600))
+        // A cue named by its own wording ("조명 켜진 돔 건물") would only repeat the title.
+        if (words != clue.place) {
+            BasicText(highlightQuoted(words), style = KkokTypography.BodyMedium.copy(lineBreak = LineBreak.Simple, color = KkokColors.Gray600))
+        }
     }
 }
 
